@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help site docs serve plan clean
+.PHONY: help site docs serve plan brand clean
 
 # The public origin, for the docs' link back to the landing page. index.html carries the same
 # address in its canonical and Open Graph links; change both together.
@@ -48,7 +48,8 @@ help: ## Show this help
 site: docs ## Build the landing page and the docs into dist/ (the deploy directory)
 	rm -rf $(DIST)
 	mkdir -p $(DIST)
-	cp index.html 404.html styles.css fonts.css favicon.svg robots.txt _headers _redirects $(DIST)/
+	cp index.html 404.html styles.css fonts.css robots.txt _headers _redirects $(DIST)/
+	cp favicon.svg favicon-32.png apple-touch-icon.png og.png $(DIST)/
 	cp -r fonts $(DIST)/fonts
 	cp -r $(BUILD)/render/docs $(DIST)/docs
 
@@ -67,6 +68,11 @@ serve: ## Serve dist/ on 127.0.0.1:$(PORT) (a plain preview: _headers and _redir
 
 plan: ## Redraw the hero plan in index.html from the engine list in scripts/siteplan.py
 	python3 -I scripts/siteplan.py
+
+# The results are committed, so `make site` never runs this. uv fetches the one pinned Python
+# package the script names; ImageMagick, built with librsvg, writes the PNGs.
+brand: ## Redraw the logos, icons and social cards from scripts/brand.py
+	uv run --script scripts/brand.py
 
 clean: ## Remove build output
 	rm -rf $(BUILD) $(DIST)
