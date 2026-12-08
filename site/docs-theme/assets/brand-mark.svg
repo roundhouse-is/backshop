@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="64" height="64" role="img" aria-label="backshop">
+  <!-- A steel tile, the b, and the block: square-cut where Roundhouse's full
+       stop is round. The tile stays dark on both grounds, like a cast plate. -->
+  <rect width="32" height="32" rx="4" fill="#1C1917"></rect>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="3.5" fill="none" stroke="#3A3A40"></rect>
+  <rect x="7" y="6.5" width="3.2" height="16.5" fill="#FAFAF9"></rect>
+  <path fill="#FAFAF9" fill-rule="evenodd" d="M13.6 10.8a5.9 6.2 0 1 0 0 12.4a5.9 6.2 0 1 0 0-12.4zM13.6 13.9a2.8 3.1 0 1 1 0 6.2a2.8 3.1 0 1 1 0-6.2z"></path>
+  <rect x="21.4" y="19.4" width="4.6" height="3.6" fill="#FFD800"></rect>
+</svg>

@@ -1,0 +1,110 @@
+diff --git a/tests/entrypoints/generate/structured_decisions/test_decisions.py b/tests/entrypoints/generate/structured_decisions/test_decisions.py
+index f09396fb8354..5453b0d2fd62 100644
+--- a/tests/entrypoints/generate/structured_decisions/test_decisions.py
++++ b/tests/entrypoints/generate/structured_decisions/test_decisions.py
+@@ -11,6 +11,7 @@
+ from vllm.entrypoints.openai.decisions.protocol import DecisionRequest
+ from vllm.entrypoints.openai.decisions.question_types import (
+     StructuredDecisionError,
++    build_question,
+ )
+ 
+ pytestmark = [pytest.mark.cpu_test, pytest.mark.skip_global_cleanup]
+@@ -27,17 +28,25 @@ def request(**kwargs):
+     )
+ 
+ 
+-def test_predicate_returns_probability_of_true_and_null_name():
++def test_predicate_returns_probability_of_yes_and_null_name():
+     question = request().questions[0]
+     read = make_read_question(0, question)
+-    assert [option.name for option in read.options] == ["false", "true"]
+-    assert make_answer(question, [0.1, 0.9], 0.5).model_dump() == {
++    assert [option.name for option in read.options] == ["yes", "no"]
++    assert make_answer(question, [0.9, 0.1], 0.5).model_dump() == {
+         "type": "predicate",
+         "name": None,
+         "probability": 0.9,
+     }
+ 
+ 
++def test_predicate_reads_like_a_systemone_noul_question():
++    question = request().questions[0]
++    noul = build_question("0", "noul", "Is it damaged?", None, max_options=26)
++    read = make_read_question(0, question)
++    assert read == noul
++    assert read.raw == noul.raw
++
++
+ def test_choice_preserves_boolean_and_string_values():
+     question = request(
+         questions=[
+diff --git a/tests/entrypoints/openai/decisions/test_decisions_e2e.py b/tests/entrypoints/openai/decisions/test_decisions_e2e.py
+index ea079a2eaf76..bbf633bbfb3e 100644
+--- a/tests/entrypoints/openai/decisions/test_decisions_e2e.py
++++ b/tests/entrypoints/openai/decisions/test_decisions_e2e.py
+@@ -99,3 +99,29 @@ def test_openai_decisions_rejects_images(server):
+     )
+     assert response.status_code == 400
+     assert "text input only" in response.json()["error"]["message"]
++
++
++def test_openai_decisions_predicate_matches_systemone_noul(server):
++    text = "The package arrived with a broken screen."
++    question = "Is the screen broken?"
++    decision = requests.post(
++        server.url_for("v1/decisions"),
++        json={
++            "model": MODEL_NAME,
++            "input": text,
++            "questions": [{"type": "predicate", "instructions": question}],
++        },
++    )
++    noul = requests.post(
++        server.url_for("v1/systemone"),
++        json={
++            "model": MODEL_NAME,
++            "state": text,
++            "questions": {"0": {"type": "noul", "instructions": question}},
++        },
++    )
++    assert decision.status_code == 200, decision.text
++    assert noul.status_code == 200, noul.text
++    assert decision.json()["answers"][0]["probability"] == pytest.approx(
++        noul.json()["answers"]["0"]["noul"], abs=1e-3
++    )
+diff --git a/vllm/entrypoints/openai/decisions/adapters.py b/vllm/entrypoints/openai/decisions/adapters.py
+index 449ededb5497..9566f0377473 100644
+--- a/vllm/entrypoints/openai/decisions/adapters.py
++++ b/vllm/entrypoints/openai/decisions/adapters.py
+@@ -20,6 +20,7 @@
+     Question,
+     StructuredDecisionError,
+     argmax,
++    build_question,
+ )
+ from .question_types import (
+     ChoiceQuestion as LabelQuestion,
+@@ -30,8 +31,11 @@ def make_read_question(
+     index: int, question: DecisionQuestion, max_options: int = len(LABELS)
+ ) -> Question:
+     if isinstance(question, PredicateQuestion):
+-        options = [Option("false"), Option("true")]
+-    elif isinstance(question, ChoiceQuestion):
++        # The same read as a /v1/systemone noul question: yes, then no.
++        return build_question(
++            str(index), "noul", question.instructions, None, max_options
++        )
++    if isinstance(question, ChoiceQuestion):
+         options = [
+             Option(json.dumps(c.value, ensure_ascii=False), c.description)
+             for c in question.choices
+@@ -56,7 +60,7 @@ def make_answer(
+     question: DecisionQuestion, probs: list[float], label_mass: float
+ ) -> DecisionAnswer:
+     if isinstance(question, PredicateQuestion):
+-        return PredicateAnswer(name=question.name, probability=probs[1])
++        return PredicateAnswer(name=question.name, probability=probs[0])
+     top = argmax(probs)
+     confidence = probs[top] * label_mass
+     if isinstance(question, ChoiceQuestion):

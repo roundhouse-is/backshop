@@ -1,0 +1,514 @@
+name: Build & Release Inference Containers
+
+on:
+  workflow_dispatch:
+    inputs:
+      engine:
+        description: 'Serving engine to build (llamacpp, llamacpp-vulkan, flm, flm-xrt, vllm, pytorch, infinity, lucebox, loom, loom-vulkan, or all)'
+        required: true
+        default: 'llamacpp'
+        type: choice
+        options:
+          - llamacpp
+          - llamacpp-vulkan
+          - flm
+          - flm-xrt
+          - vllm
+          - pytorch
+          - infinity
+          - lucebox
+          - loom
+          - loom-vulkan
+          - all
+      rocm_version:
+        description: 'ROCm SDK version (empty: versions/amd.mk default)'
+        required: false
+        default: ''
+      source_ref:
+        description: 'llama.cpp source reference (commit SHA, tag, branch, or PR ref)'
+        required: true
+        default: 'master'
+      gpu_targets:
+        description: 'GPU architectures, semicolon separated (empty: versions/amd.mk default)'
+        required: false
+        default: ''
+      mesa_version:
+        description: 'Mesa build for llamacpp-vulkan, e.g. 26.2.4-1.fc44 (empty: versions/common.mk default)'
+        required: false
+        default: ''
+      flm_version:
+        description: 'fastflowlm, fastflowlm-hrx and fastflowlm-xrt build for flm, e.g. 1.0.13-1.fc44 (empty: versions/amd.mk default)'
+        required: false
+        default: ''
+      hrx_version:
+        description: 'hrx build for flm, e.g. 0.3.0-7.fc44 (empty: versions/amd.mk default)'
+        required: false
+        default: ''
+      xrt_version:
+        description: 'xrt-base, xrt-npu and xrt-plugin-amdxdna build for flm-xrt, e.g. 2.27.44-1.fc44 (empty: versions/amd.mk default)'
+        required: false
+        default: ''
+      publish_release:
+        description: 'Publish a GitHub Release with assets'
+        required: true
+        default: true
+        type: boolean
+      publish_images:
+        description: 'Push built container images to GHCR'
+        required: true
+        default: true
+        type: boolean
+
+  # Sent by check-rocm-releases.yml with client_payload {rocm_version, engine, source_ref}.
+  repository_dispatch:
+    types: [build-container-release]
+
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      engine: ${{ steps.matrix.outputs.engine }}
+      engines: ${{ steps.matrix.outputs.engines }}
+      source_ref: ${{ steps.matrix.outputs.source_ref }}
+      rocm_version: ${{ steps.matrix.outputs.rocm_version }}
+      gpu_targets: ${{ steps.matrix.outputs.gpu_targets }}
+      mesa_version: ${{ steps.matrix.outputs.mesa_version }}
+      flm_version: ${{ steps.matrix.outputs.flm_version }}
+      hrx_version: ${{ steps.matrix.outputs.hrx_version }}
+      xrt_version: ${{ steps.matrix.outputs.xrt_version }}
+      publish_release: ${{ steps.matrix.outputs.publish_release }}
+      publish_images: ${{ steps.matrix.outputs.publish_images }}
+      image_registry: ${{ steps.matrix.outputs.image_registry }}
+      needs_rocm: ${{ steps.matrix.outputs.needs_rocm }}
+      build_infinity: ${{ steps.matrix.outputs.build_infinity }}
+      has_non_rocm: ${{ steps.matrix.outputs.has_non_rocm }}
+      has_rocm: ${{ steps.matrix.outputs.has_rocm }}
+      non_rocm_matrix: ${{ steps.matrix.outputs.non_rocm_matrix }}
+      rocm_matrix: ${{ steps.matrix.outputs.rocm_matrix }}
+      release_tag: ${{ steps.matrix.outputs.release_tag }}
+      release_name: ${{ steps.matrix.outputs.release_name }}
+      resolved_rocm: ${{ steps.matrix.outputs.resolved_rocm }}
+      resolved_targets: ${{ steps.matrix.outputs.resolved_targets }}
+      resolved_mesa: ${{ steps.matrix.outputs.resolved_mesa }}
+      resolved_flm: ${{ steps.matrix.outputs.resolved_flm }}
+      resolved_hrx: ${{ steps.matrix.outputs.resolved_hrx }}
+      resolved_xrt: ${{ steps.matrix.outputs.resolved_xrt }}
+    env:
+      ENGINE_IN: ${{ github.event.client_payload.engine || github.event.inputs.engine || 'llamacpp' }}
+      ROCM_VERSION_IN: ${{ github.event.client_payload.rocm_version || github.event.inputs.rocm_version }}
+      SOURCE_REF_IN: ${{ github.event.client_payload.source_ref || github.event.inputs.source_ref || 'master' }}
+      GPU_TARGETS_IN: ${{ github.event.inputs.gpu_targets }}
+      MESA_VERSION_IN: ${{ github.event.inputs.mesa_version }}
+      FLM_VERSION_IN: ${{ github.event.inputs.flm_version }}
+      HRX_VERSION_IN: ${{ github.event.inputs.hrx_version }}
+      XRT_VERSION_IN: ${{ github.event.inputs.xrt_version }}
+      PUBLISH_RELEASE_IN: ${{ github.event.inputs.publish_release || 'true' }}
+      PUBLISH_IMAGES_IN: ${{ github.event.inputs.publish_images || 'true' }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate & Resolve Matrix
+        id: matrix
+        run: |
+          valid() {
+            case "$2" in *$'\n'*|*$'\r'*) echo "invalid $1: multi-line value"; exit 1 ;; esac
+            [[ $2 =~ ^($3)$ ]] || { echo "invalid $1: '$2'"; exit 1; }
+          }
+          valid engine "$ENGINE_IN" '[a-z-]+( [a-z-]+)*'
+          valid source_ref "$SOURCE_REF_IN" '[A-Za-z0-9._/][A-Za-z0-9._/-]*'
+          valid publish_release "$PUBLISH_RELEASE_IN" 'true|false'
+          valid publish_images "$PUBLISH_IMAGES_IN" 'true|false'
+          [ -z "$ROCM_VERSION_IN" ] || valid rocm_version "$ROCM_VERSION_IN" '[0-9][0-9A-Za-z.]*'
+          [ -z "$GPU_TARGETS_IN" ] || valid gpu_targets "$GPU_TARGETS_IN" 'gfx[0-9a-z]+(;gfx[0-9a-z]+)*'
+          [ -z "$MESA_VERSION_IN" ] || valid mesa_version "$MESA_VERSION_IN" '[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+'
+          [ -z "$FLM_VERSION_IN" ] || valid flm_version "$FLM_VERSION_IN" '[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+'
+          [ -z "$HRX_VERSION_IN" ] || valid hrx_version "$HRX_VERSION_IN" '[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+'
+          [ -z "$XRT_VERSION_IN" ] || valid xrt_version "$XRT_VERSION_IN" '[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+'
+
+          case "$ENGINE_IN" in
+            all) engines="llamacpp llamacpp-vulkan flm flm-xrt pytorch infinity vllm lucebox loom loom-vulkan" ;;
+            *) engines="$ENGINE_IN" ;;
+          esac
+
+          needs_rocm=false
+          build_infinity=false
+          non_rocm=()
+          rocm=()
+          has_pytorch=0
+
+          for e in $engines; do
+            case "$e" in
+              llamacpp|vllm|lucebox)
+                needs_rocm=true
+                rocm+=("$e")
+                ;;
+              pytorch)
+                needs_rocm=true
+                has_pytorch=1
+                rocm+=("pytorch")
+                ;;
+              infinity)
+                needs_rocm=true
+                build_infinity=true
+                ;;
+              llamacpp-vulkan|flm|flm-xrt|loom|loom-vulkan)
+                non_rocm+=("$e")
+                ;;
+              *) echo "unknown engine: $e"; exit 1 ;;
+            esac
+          done
+
+          # Infinity layers onto pytorch in the same runner to reuse the local image.
+          if [ "$build_infinity" = "true" ] && [ "$has_pytorch" = 0 ]; then
+            rocm+=("pytorch")
+          fi
+
+          to_json_array() {
+            if [ $# -eq 0 ]; then
+              printf '[]'
+              return
+            fi
+            printf '%s\n' "$@" | jq -R . | jq -s -c .
+          }
+
+          has_non_rocm=false
+          [ ${#non_rocm[@]} -gt 0 ] && has_non_rocm=true
+          has_rocm=false
+          [ ${#rocm[@]} -gt 0 ] && has_rocm=true
+
+          # Export validated overrides only when non-empty so ?= pins stay intact.
+          [ -n "$ROCM_VERSION_IN" ] && export ROCM_VERSION="$ROCM_VERSION_IN"
+          [ -n "$GPU_TARGETS_IN" ] && export GPU_TARGETS="$GPU_TARGETS_IN"
+          [ -n "$MESA_VERSION_IN" ] && export MESA_VERSION="$MESA_VERSION_IN"
+          [ -n "$FLM_VERSION_IN" ] && export FLM_VERSION="$FLM_VERSION_IN"
+          [ -n "$HRX_VERSION_IN" ] && export HRX_VERSION="$HRX_VERSION_IN"
+          [ -n "$XRT_VERSION_IN" ] && export XRT_VERSION="$XRT_VERSION_IN"
+
+          rocm_ver=$(make -s print-ROCM_VERSION)
+          targets=$(make -s print-GPU_TARGETS)
+          arch=$(make -s print-ARCH_TAG)
+          mesa=$(make -s print-MESA_VERSION)
+          flm=$(make -s print-FLM_VERSION)
+          hrx=$(make -s print-HRX_VERSION)
+          xrt=$(make -s print-XRT_VERSION)
+
+          tag="${ENGINE_IN// /-}-$(echo "$SOURCE_REF_IN" | tr '/' '-')"
+          stack=()
+          if [ "$needs_rocm" = "true" ]; then
+            tag="${tag}-rocm${rocm_ver}-${arch}"
+            stack+=("ROCm ${rocm_ver}")
+          fi
+          case " $engines " in *" llamacpp-vulkan "*|*" loom-vulkan "*)
+            tag="${tag}-mesa${mesa}"
+            stack+=("Mesa ${mesa}")
+            ;;
+          esac
+          case " $engines " in *" flm "*|*" flm-xrt "*)
+            tag="${tag}-flm${flm}"
+            stack+=("FastFlowLM ${flm}")
+            ;;
+          esac
+          case " $engines " in *" flm "*) tag="${tag}-hrx${hrx}"; stack+=("hrx ${hrx}") ;; esac
+          case " $engines " in *" flm-xrt "*) tag="${tag}-xrt${xrt}"; stack+=("XRT ${xrt}") ;; esac
+          if [ ${#stack[@]} -eq 0 ]; then
+            stack+=("libamdf")
+          fi
+          joined=$(IFS=,; echo "${stack[*]}")
+          owner=$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+
+          {
+            echo "engine=$ENGINE_IN"
+            echo "engines=$engines"
+            echo "source_ref=$SOURCE_REF_IN"
+            echo "rocm_version=$ROCM_VERSION_IN"
+            echo "gpu_targets=$GPU_TARGETS_IN"
+            echo "mesa_version=$MESA_VERSION_IN"
+            echo "flm_version=$FLM_VERSION_IN"
+            echo "hrx_version=$HRX_VERSION_IN"
+            echo "xrt_version=$XRT_VERSION_IN"
+            echo "publish_release=$PUBLISH_RELEASE_IN"
+            echo "publish_images=$PUBLISH_IMAGES_IN"
+            echo "image_registry=ghcr.io/${owner}"
+            echo "needs_rocm=$needs_rocm"
+            echo "build_infinity=$build_infinity"
+            echo "has_non_rocm=$has_non_rocm"
+            echo "has_rocm=$has_rocm"
+            echo "non_rocm_matrix=$(to_json_array "${non_rocm[@]}")"
+            echo "rocm_matrix=$(to_json_array "${rocm[@]}")"
+            echo "release_tag=$tag"
+            echo "release_name=${ENGINE_IN} ${SOURCE_REF_IN} (${joined//,/, })"
+            echo "resolved_rocm=$rocm_ver"
+            echo "resolved_targets=$targets"
+            echo "resolved_mesa=$mesa"
+            echo "resolved_flm=$flm"
+            echo "resolved_hrx=$hrx"
+            echo "resolved_xrt=$xrt"
+          } >> "$GITHUB_OUTPUT"
+
+  bases:
+    needs: resolve
+    if: needs.resolve.outputs.needs_rocm == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE_REGISTRY: ${{ needs.resolve.outputs.image_registry }}
+      PUBLISH_IMAGES: ${{ needs.resolve.outputs.publish_images }}
+      ROCM_VERSION_IN: ${{ needs.resolve.outputs.rocm_version }}
+      GPU_TARGETS_IN: ${{ needs.resolve.outputs.gpu_targets }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Podman & GHCR
+        uses: ./.github/actions/setup-podman
+        with:
+          ghcr-login: ${{ needs.resolve.outputs.publish_images }}
+          ghcr-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Apply Pin Overrides
+        run: |
+          [ -n "$ROCM_VERSION_IN" ] && echo "ROCM_VERSION=$ROCM_VERSION_IN" >> "$GITHUB_ENV"
+          [ -n "$GPU_TARGETS_IN" ] && echo "GPU_TARGETS=$GPU_TARGETS_IN" >> "$GITHUB_ENV"
+          true
+
+      - name: Fetch ROCm SDK Tarball
+        run: make rocm-fetch
+
+      - name: Build & Push Shared ROCm Base Images
+        run: |
+          make bases
+          rm -f therock/dist/*.tar.gz
+          if [ "$PUBLISH_IMAGES" = "true" ]; then
+            podman push "$(make -s print-BUILD_IMAGE)"
+            podman push "$(make -s print-RUNTIME_IMAGE)"
+          fi
+
+  non-rocm-engines:
+    needs: resolve
+    if: needs.resolve.outputs.has_non_rocm == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: ${{ fromJson(needs.resolve.outputs.non_rocm_matrix) }}
+    env:
+      ENGINE_ITEM: ${{ matrix.engine }}
+      IMAGE_REGISTRY: ${{ needs.resolve.outputs.image_registry }}
+      PUBLISH_IMAGES: ${{ needs.resolve.outputs.publish_images }}
+      SOURCE_REF: ${{ needs.resolve.outputs.source_ref }}
+      MESA_VERSION_IN: ${{ needs.resolve.outputs.mesa_version }}
+      FLM_VERSION_IN: ${{ needs.resolve.outputs.flm_version }}
+      HRX_VERSION_IN: ${{ needs.resolve.outputs.hrx_version }}
+      XRT_VERSION_IN: ${{ needs.resolve.outputs.xrt_version }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Podman & GHCR
+        uses: ./.github/actions/setup-podman
+        with:
+          ghcr-login: ${{ needs.resolve.outputs.publish_images }}
+          ghcr-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Apply Pin Overrides
+        run: |
+          [ -n "$MESA_VERSION_IN" ] && echo "MESA_VERSION=$MESA_VERSION_IN" >> "$GITHUB_ENV"
+          [ -n "$FLM_VERSION_IN" ] && echo "FLM_VERSION=$FLM_VERSION_IN" >> "$GITHUB_ENV"
+          [ -n "$HRX_VERSION_IN" ] && echo "HRX_VERSION=$HRX_VERSION_IN" >> "$GITHUB_ENV"
+          [ -n "$XRT_VERSION_IN" ] && echo "XRT_VERSION=$XRT_VERSION_IN" >> "$GITHUB_ENV"
+          true
+
+      - name: Build & Push Engine
+        run: |
+          case "$ENGINE_ITEM" in
+            llamacpp-vulkan)
+              make llamacpp BACKEND=vulkan REF="$SOURCE_REF" SBOM=1
+              make llamacpp BACKEND=vulkan REF="$SOURCE_REF" VARIANT=bench SBOM=1
+              ;;
+            flm)         make flm SBOM=1 ;;
+            flm-xrt)     make flm/xrt SBOM=1 ;;
+            loom)        make loom SBOM=1 ;;
+            loom-vulkan) make loom BACKEND=vulkan SBOM=1 ;;
+            *) echo "unknown non-rocm engine: $ENGINE_ITEM"; exit 1 ;;
+          esac
+          if [ "$PUBLISH_IMAGES" = "true" ]; then
+            while IFS= read -r img; do
+              [ -n "$img" ] || continue
+              podman push "$img"
+            done < <(podman images --format '{{.Repository}}:{{.Tag}}' --filter "reference=${IMAGE_REGISTRY}/*" | grep -v '<none>')
+          fi
+
+      - name: Upload SBOMs
+        uses: actions/upload-artifact@v4
+        with:
+          name: assets-${{ matrix.engine }}
+          path: sbom/*.json
+          if-no-files-found: ignore
+
+  rocm-engines:
+    needs: [resolve, bases]
+    if: always() && needs.resolve.outputs.has_rocm == 'true' && (needs.bases.result == 'success' || needs.bases.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: ${{ fromJson(needs.resolve.outputs.rocm_matrix) }}
+    env:
+      ENGINE_ITEM: ${{ matrix.engine }}
+      BUILD_INFINITY: ${{ needs.resolve.outputs.build_infinity }}
+      IMAGE_REGISTRY: ${{ needs.resolve.outputs.image_registry }}
+      PUBLISH_IMAGES: ${{ needs.resolve.outputs.publish_images }}
+      SOURCE_REF: ${{ needs.resolve.outputs.source_ref }}
+      ROCM_VERSION_IN: ${{ needs.resolve.outputs.rocm_version }}
+      GPU_TARGETS_IN: ${{ needs.resolve.outputs.gpu_targets }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Podman & GHCR
+        uses: ./.github/actions/setup-podman
+        with:
+          ghcr-login: ${{ needs.resolve.outputs.publish_images }}
+          ghcr-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Apply Pin Overrides
+        run: |
+          [ -n "$ROCM_VERSION_IN" ] && echo "ROCM_VERSION=$ROCM_VERSION_IN" >> "$GITHUB_ENV"
+          [ -n "$GPU_TARGETS_IN" ] && echo "GPU_TARGETS=$GPU_TARGETS_IN" >> "$GITHUB_ENV"
+          true
+
+      - name: Acquire Shared ROCm Base Images
+        run: |
+          build_img=$(make -s print-BUILD_IMAGE)
+          runtime_img=$(make -s print-RUNTIME_IMAGE)
+          if [ "$PUBLISH_IMAGES" = "true" ]; then
+            podman pull "$build_img"
+            podman pull "$runtime_img"
+          else
+            make rocm-fetch bases
+            rm -f therock/dist/*.tar.gz
+          fi
+
+      - name: Build & Push Engine
+        run: |
+          case "$ENGINE_ITEM" in
+            llamacpp)
+              make llamacpp REF="$SOURCE_REF" SBOM=1
+              make llamacpp REF="$SOURCE_REF" VARIANT=bench SBOM=1
+              make portable-tarball REF="$SOURCE_REF" VARIANT=bench
+              ;;
+            pytorch)
+              make pytorch SBOM=1
+              if [ "$BUILD_INFINITY" = "true" ]; then
+                make infinity SBOM=1
+              fi
+              ;;
+            vllm)    make vllm SBOM=1 ;;
+            lucebox) make lucebox SBOM=1 ;;
+            *) echo "unknown rocm engine: $ENGINE_ITEM"; exit 1 ;;
+          esac
+          if [ "$PUBLISH_IMAGES" = "true" ]; then
+            build_img=$(make -s print-BUILD_IMAGE)
+            runtime_img=$(make -s print-RUNTIME_IMAGE)
+            while IFS= read -r img; do
+              [ -n "$img" ] || continue
+              [ "$img" = "$build_img" ] && continue
+              [ "$img" = "$runtime_img" ] && continue
+              podman push "$img"
+            done < <(podman images --format '{{.Repository}}:{{.Tag}}' --filter "reference=${IMAGE_REGISTRY}/*" | grep -v '<none>')
+          fi
+
+      - name: Upload Engine Assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: assets-${{ matrix.engine }}
+          path: |
+            sbom/*.json
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: ignore
+
+  release:
+    needs: [resolve, bases, non-rocm-engines, rocm-engines]
+    if: always() && needs.resolve.outputs.publish_release == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      ENGINES: ${{ needs.resolve.outputs.engines }}
+      SOURCE_REF: ${{ needs.resolve.outputs.source_ref }}
+      NEEDS_ROCM: ${{ needs.resolve.outputs.needs_rocm }}
+      RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+      RELEASE_NAME: ${{ needs.resolve.outputs.release_name }}
+      ROCM_VER: ${{ needs.resolve.outputs.resolved_rocm }}
+      TARGETS: ${{ needs.resolve.outputs.resolved_targets }}
+      MESA_VER: ${{ needs.resolve.outputs.resolved_mesa }}
+      FLM_VER: ${{ needs.resolve.outputs.resolved_flm }}
+      HRX_VER: ${{ needs.resolve.outputs.resolved_hrx }}
+      XRT_VER: ${{ needs.resolve.outputs.resolved_xrt }}
+    steps:
+      - name: Download Built Assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: assets-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Prepare Release Notes
+        run: |
+          mkdir -p release-assets
+          {
+            echo "# Release ${RELEASE_TAG}"
+            echo
+            echo "Automated build for **${ENGINES}**."
+            echo
+            echo "- **Engines**: \`${ENGINES}\`"
+            echo "- **llama.cpp source reference**: \`${SOURCE_REF}\`"
+            if [ "$NEEDS_ROCM" = "true" ]; then
+              echo "- **ROCm SDK version**: \`${ROCM_VER}\`"
+              echo "- **GPU architectures**: \`${TARGETS}\`"
+            fi
+            case " $ENGINES " in *" llamacpp-vulkan "*|*" loom-vulkan "*)
+              echo "- **Mesa (Vulkan, RADV)**: \`${MESA_VER}\`" ;; esac
+            case " $ENGINES " in *" flm "*)
+              echo "- **FastFlowLM (XDNA2 NPU, hrx, build only)**: \`${FLM_VER}\`, hrx \`${HRX_VER}\`" ;; esac
+            case " $ENGINES " in *" flm-xrt "*)
+              echo "- **FastFlowLM (XDNA2 NPU, XRT, build only)**: \`${FLM_VER}\`, XRT \`${XRT_VER}\`" ;; esac
+            echo
+            echo "## Assets"
+            echo "- **Portable tarball** (llama.cpp only): binaries plus the embedded ROCm runtime closure, with a \`.sha256\` sidecar."
+            echo "- **SBOMs**: CycloneDX (\`.cdx.json\`) and SPDX (\`.spdx.json\`) for every engine image built."
+          } > release-notes.md
+          ls -la release-assets
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_NAME }}
+          body_path: release-notes.md
+          files: release-assets/*
+          fail_on_unmatched_files: false
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

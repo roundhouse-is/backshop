@@ -1,0 +1,19 @@
+# Only `make bases` builds with the repository root as its context, because the
+# SDK tarball is bind-mounted from therock/dist. Everything below is not an
+# input to that build. `therock/` is deliberately absent: it is the bind-mount
+# source, and the build reads it from the host, not through the context. Engine builds use their own directory as the context.
+.git
+.agents
+.github
+bench-results
+.cache
+dist
+docs
+engines
+mk
+recipes
+sbom
+scripts
+site
+tests
+versions

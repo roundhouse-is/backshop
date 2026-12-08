@@ -1,0 +1,77 @@
+default_install_hook_types: [pre-commit, commit-msg]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # A unified diff keeps its context lines byte for byte, a lone space included.
+      - id: trailing-whitespace
+        exclude: ^engines/[^/]+/patches/
+      - id: end-of-file-fixer
+        exclude: ^engines/[^/]+/patches/
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: mixed-line-ending
+        args: [--fix=lf]
+        exclude: ^engines/[^/]+/patches/
+      - id: detect-private-key
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+
+  - repo: https://github.com/AleksaC/hadolint-py
+    rev: v2.15.1
+    hooks:
+      - id: hadolint
+        files: (^|/)Containerfile($|\.)
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.4.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+
+  - repo: local
+    hooks:
+      - id: no-em-dash
+        name: no em-dash or en-dash in docs
+        entry: '(—|–)'
+        language: pygrep
+        types: [text]
+        files: ^docs/
+      - id: no-absolute-home
+        name: no absolute home paths
+        entry: '/home/[A-Za-z0-9._-]+/'
+        language: pygrep
+        types: [text]
+        exclude: &config '^\.pre-commit-config\.yaml$'
+      - id: no-file-uri
+        name: no file:// URIs
+        entry: 'file://'
+        language: pygrep
+        types: [text]
+        exclude: *config
+      - id: make-matrix
+        name: make dry-run matrix
+        entry: tests/make-matrix.sh
+        language: system
+        pass_filenames: false
+        files: ^(Makefile|mk/|versions/|bases/|engines/|recipes/|scripts/|tests/)
+      - id: okf-validate
+        name: OKF v0.2 bundle (okfcli/okf)
+        entry: okf validate docs/
+        language: system
+        pass_filenames: false
+        files: ^docs/

@@ -1,0 +1,66 @@
+# SBOM sidecars are large (multi-MB) and fully regenerable from the image via
+# `make sbom IMG=<ref>` — the canonical copy is embedded in the image itself at
+# /usr/share/sbom/. Do not commit the sidecars.
+/sbom/
+
+# TheRock portable ROCm SDK tarballs: multi-GB, fetched by `make rocm-fetch`
+# from the version and URL in versions/ and the Makefile.
+/therock/dist/
+
+# make bench/ab and bench/npu results (llama-bench JSON, logs, host record), per run.
+/bench-results/
+
+# Portable tarball bundles (`make portable-tarball`) — multi-hundred-MB,
+# regenerable from a built image. Never commit; scp to the target host instead.
+/dist/
+
+# Build caches & temporary build outputs
+/ccache/
+*.log
+tmp/
+*.tmp
+.cache/
+
+# Artifacts & model files
+*.tar.gz
+*.tgz
+*.sha256
+*.gguf
+*.bin
+*.safetensors
+
+# Python / Virtual Environment & package management
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.uv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.whl
+
+# Editor & OS metadata
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+.clangd/
+.ccls-cache/
+
+# Environment files
+.env
+.env.local
+
+# Personal make overrides (GPU_TARGETS, MODELS, NPU_MODELS, IMAGE_REGISTRY and
+# the escape hatches): included by the Makefile when present, never committed.
+/local.mk
+
+# Agent scratch area (local-only, never committed)
+/.agents/brain/

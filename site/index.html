@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>backshop: container images for local AI inference on AMD hardware</title>
+  <meta name="description" content="Container images for local AI inference on AMD hardware. backshop builds and publishes base images with the ROCm SDK and PyTorch, and engine images such as llama.cpp and vLLM. Pull them from ghcr.io/roundhouse-is, build them yourself, or add your own engine.">
+  <meta property="og:title" content="backshop: container images for local AI inference on AMD hardware">
+  <meta property="og:description" content="Base images with the ROCm SDK and PyTorch, and engine images such as llama.cpp and vLLM. Pull them, build them, or add your own engine.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://backshop.roundhouse.is/">
+  <meta property="og:site_name" content="backshop">
+  <meta name="color-scheme" content="light dark">
+  <link rel="canonical" href="https://backshop.roundhouse.is/">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="preload" href="fonts/IBMPlexSans-700-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/IBMPlexSans-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/IBMPlexMono-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <!--
+    Links. docs/ is the rendered docs bundle under this origin, and source/ is a
+    redirect to the repository, set in _redirects. The site address is written out in
+    the canonical and og:url links above, and once more as SITE_URL in the Makefile.
+    Image references use the registry prefix ghcr.io/roundhouse-is/.
+  -->
+
+  <header class="shell site-header">
+    <a class="wordmark" href="./" aria-label="backshop home">backshop<span class="wordmark-block" aria-hidden="true"></span></a>
+    <nav class="site-nav" aria-label="Page sections">
+      <a href="#engines">Engines</a>
+      <a href="#bases">Bases</a>
+      <a href="#extend">Your engine</a>
+      <a href="#build">Pull or build</a>
+      <a href="#roundhouse">Roundhouse</a>
+    </nav>
+    <div class="site-out">
+      <a href="docs/">Docs</a>
+      <a href="source/">Source</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="shell hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title" class="hero-title">Container images for local AI inference on AMD hardware.</h1>
+        <p class="hero-tag">The heavy repair shop behind the roundhouse.</p>
+        <p class="hero-lede">backshop builds and publishes base images with the ROCm SDK and PyTorch, and engine images such as llama.cpp and vLLM. Pull them from <code>ghcr.io/roundhouse-is</code>, build them yourself, or add your own engine.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#build">Pull or build an image</a>
+          <a class="button" href="docs/">Read the docs</a>
+        </div>
+      </div>
+      <figure class="siteplan">
+        <!-- siteplan:start -->
+        <svg class="sp sp-compact" viewBox="0 0 344 320" role="img" aria-labelledby="siteplan-compact-title">
+        <title id="siteplan-compact-title">Plan of the shop. An annex holds the base images: rocm-build, rocm-runtime, pytorch. Engines stand on the roads of the main hall under an overhead crane: llama.cpp, vLLM, Lucebox, HRX Loom, Infinity, FastFlowLM. One road is open for your own engine. A track leads out over a transfer table to the roundhouse.</title>
+        <rect class="sp-floor" x="120" y="24" width="130" height="252"/>
+        <path class="sp-sleeper" d="M126 54H254"/>
+        <path class="sp-rail" d="M126 51H254M126 57H254"/>
+        <path class="sp-sleeper" d="M126 86H254"/>
+        <path class="sp-rail" d="M126 83H254M126 89H254"/>
+        <path class="sp-sleeper" d="M126 118H254"/>
+        <path class="sp-rail" d="M126 115H254M126 121H254"/>
+        <path class="sp-sleeper" d="M126 150H254"/>
+        <path class="sp-rail" d="M126 147H254M126 153H254"/>
+        <path class="sp-sleeper" d="M126 182H254"/>
+        <path class="sp-rail" d="M126 179H254M126 185H254"/>
+        <path class="sp-sleeper" d="M126 214H254"/>
+        <path class="sp-rail" d="M126 211H254M126 217H254"/>
+        <path class="sp-sleeper" d="M126 246H254"/>
+        <path class="sp-rail" d="M126 243H254M126 249H254"/>
+        <rect class="sp-pit" x="254" y="34" width="18" height="232"/>
+        <rect class="sp-table" x="255.5" y="139" width="15" height="22"/>
+        <path class="sp-rail" d="M255 147H271M255 153H271"/>
+        <path class="sp-sleeper" d="M272 150H299"/>
+        <path class="sp-rail" d="M272 147H299M272 153H299"/>
+        <rect class="sp-wall" x="120" y="24" width="130" height="252"/>
+        <path class="sp-crane-rail" d="M120 31H250M120 269H250"/>
+        <rect class="sp-floor" x="2" y="24" width="118" height="120"/>
+        <rect class="sp-wall" x="2" y="24" width="118" height="120"/>
+        <rect class="sp-base" x="6" y="42" width="110" height="24" rx="2"/>
+        <text class="sp-base-name" x="61" y="58.5" text-anchor="middle">rocm-build</text>
+        <rect class="sp-base" x="6" y="74" width="110" height="24" rx="2"/>
+        <text class="sp-base-name" x="61" y="90.5" text-anchor="middle">rocm-runtime</text>
+        <rect class="sp-base" x="6" y="106" width="110" height="24" rx="2"/>
+        <text class="sp-base-name" x="61" y="122.5" text-anchor="middle">pytorch</text>
+        <rect class="sp-engine" x="144" y="42" width="100" height="24" rx="2"/>
+        <text class="sp-engine-name" x="194" y="58.5" text-anchor="middle">llama.cpp</text>
+        <rect class="sp-engine" x="144" y="74" width="100" height="24" rx="2"/>
+        <text class="sp-engine-name" x="194" y="90.5" text-anchor="middle">vLLM</text>
+        <rect class="sp-engine" x="144" y="106" width="100" height="24" rx="2"/>
+        <text class="sp-engine-name" x="194" y="122.5" text-anchor="middle">Lucebox</text>
+        <rect class="sp-engine" x="144" y="138" width="100" height="24" rx="2"/>
+        <text class="sp-engine-name" x="194" y="154.5" text-anchor="middle">HRX Loom</text>
+        <rect class="sp-engine" x="144" y="170" width="100" height="24" rx="2"/>
+        <text class="sp-engine-name" x="194" y="186.5" text-anchor="middle">Infinity</text>
+        <rect class="sp-engine" x="144" y="202" width="100" height="24" rx="2"/>
+        <text class="sp-engine-name" x="194" y="218.5" text-anchor="middle">FastFlowLM</text>
+        <rect class="sp-open" x="144" y="234" width="100" height="24" rx="2"/>
+        <text class="sp-open-name" x="194" y="250.5" text-anchor="middle">your engine</text>
+        <g class="sp-crane-travel">
+        <rect class="sp-crane" x="126" y="27" width="14" height="246"/>
+        <rect class="sp-trolley" x="123" y="95" width="20" height="14" rx="1"/>
+        </g>
+        <path class="sp-rail" d="M303.1 137.6L298.7 125.4M307.3 136.1L302.8 123.9M309.6 135.8L311.3 122.9M314.0 136.4L315.7 123.5M316.2 137.3L323.7 126.6M319.8 139.8L327.3 129.1M321.4 141.6L332.9 135.6M323.4 145.5L335.0 139.5M324.0 147.8L337.0 147.8M324.0 152.2L337.0 152.2M323.4 154.5L335.0 160.5M321.4 158.4L332.9 164.4M319.8 160.2L327.3 170.9M316.2 162.7L323.7 173.4M314.0 163.6L315.7 176.5M309.6 164.2L311.3 177.1M307.3 163.9L302.8 176.1M303.1 162.4L298.7 174.6"/>
+        <path class="sp-house" d="M299.3 134.1L292.1 123.5A32 32 0 1 1 292.1 176.5L299.3 165.9"/>
+        <circle class="sp-turntable" cx="310" cy="150" r="11"/>
+        <path class="sp-rail" d="M299 147H321M299 153H321"/>
+        <circle class="sp-pivot" cx="310" cy="150" r="4"/>
+        <text class="sp-label" x="2" y="304">backshop</text>
+        <text class="sp-label" x="342" y="304" text-anchor="end">roundhouse<tspan class="sp-pivot">.</tspan></text>
+        </svg>
+        <svg class="sp sp-wide" viewBox="0 0 530 342" role="img" aria-labelledby="siteplan-wide-title">
+        <title id="siteplan-wide-title">Plan of the shop. An annex holds the base images: rocm-build, rocm-runtime, pytorch. Engines stand on the roads of the main hall under an overhead crane: llama.cpp, vLLM, Lucebox, HRX Loom, Infinity, FastFlowLM. One road is open for your own engine. A track leads out over a transfer table to the roundhouse.</title>
+        <rect class="sp-floor" x="122" y="24" width="262" height="276"/>
+        <path class="sp-sleeper" d="M128 54H390"/>
+        <path class="sp-rail" d="M128 51H390M128 57H390"/>
+        <path class="sp-sleeper" d="M128 90H390"/>
+        <path class="sp-rail" d="M128 87H390M128 93H390"/>
+        <path class="sp-sleeper" d="M128 126H390"/>
+        <path class="sp-rail" d="M128 123H390M128 129H390"/>
+        <path class="sp-sleeper" d="M128 162H390"/>
+        <path class="sp-rail" d="M128 159H390M128 165H390"/>
+        <path class="sp-sleeper" d="M128 198H390"/>
+        <path class="sp-rail" d="M128 195H390M128 201H390"/>
+        <path class="sp-sleeper" d="M128 234H390"/>
+        <path class="sp-rail" d="M128 231H390M128 237H390"/>
+        <path class="sp-sleeper" d="M128 270H390"/>
+        <path class="sp-rail" d="M128 267H390M128 273H390"/>
+        <rect class="sp-pit" x="390" y="34" width="28" height="256"/>
+        <rect class="sp-table" x="391.5" y="151" width="25" height="22"/>
+        <path class="sp-rail" d="M391 159H417M391 165H417"/>
+        <path class="sp-sleeper" d="M418 162H454"/>
+        <path class="sp-rail" d="M418 159H454M418 165H454"/>
+        <rect class="sp-wall" x="122" y="24" width="262" height="276"/>
+        <path class="sp-crane-rail" d="M122 31H384M122 293H384"/>
+        <rect class="sp-floor" x="10" y="24" width="112" height="132"/>
+        <rect class="sp-wall" x="10" y="24" width="112" height="132"/>
+        <rect class="sp-base" x="14" y="43" width="104" height="22" rx="2"/>
+        <text class="sp-base-name" x="66" y="58.5" text-anchor="middle">rocm-build</text>
+        <rect class="sp-base" x="14" y="79" width="104" height="22" rx="2"/>
+        <text class="sp-base-name" x="66" y="94.5" text-anchor="middle">rocm-runtime</text>
+        <rect class="sp-base" x="14" y="115" width="104" height="22" rx="2"/>
+        <text class="sp-base-name" x="66" y="130.5" text-anchor="middle">pytorch</text>
+        <rect class="sp-engine" x="134" y="43" width="98" height="22" rx="2"/>
+        <text class="sp-engine-name" x="183" y="58.5" text-anchor="middle">llama.cpp</text>
+        <rect class="sp-engine" x="260" y="79" width="98" height="22" rx="2"/>
+        <text class="sp-engine-name" x="309" y="94.5" text-anchor="middle">vLLM</text>
+        <rect class="sp-engine" x="134" y="115" width="98" height="22" rx="2"/>
+        <text class="sp-engine-name" x="183" y="130.5" text-anchor="middle">Lucebox</text>
+        <rect class="sp-engine" x="260" y="151" width="98" height="22" rx="2"/>
+        <text class="sp-engine-name" x="309" y="166.5" text-anchor="middle">HRX Loom</text>
+        <rect class="sp-engine" x="134" y="187" width="98" height="22" rx="2"/>
+        <text class="sp-engine-name" x="183" y="202.5" text-anchor="middle">Infinity</text>
+        <rect class="sp-engine" x="260" y="223" width="98" height="22" rx="2"/>
+        <text class="sp-engine-name" x="309" y="238.5" text-anchor="middle">FastFlowLM</text>
+        <rect class="sp-open" x="134" y="259" width="98" height="22" rx="2"/>
+        <text class="sp-open-name" x="183" y="274.5" text-anchor="middle">your engine</text>
+        <g class="sp-crane-travel">
+        <rect class="sp-crane" x="239" y="27" width="14" height="270"/>
+        <rect class="sp-trolley" x="236" y="101" width="20" height="14" rx="1"/>
+        </g>
+        <path class="sp-rail" d="M462.8 143.0L453.2 116.7M466.9 141.5L457.3 115.2M472.6 140.9L476.2 113.1M476.9 141.5L480.6 113.7M482.2 143.5L498.3 120.6M485.8 146.1L501.9 123.1M489.6 150.4L514.4 137.4M491.6 154.3L516.5 141.3M493.0 159.8L521.0 159.8M493.0 164.2L521.0 164.2M491.6 169.7L516.5 182.7M489.6 173.6L514.4 186.6M485.8 177.9L501.9 200.9M482.2 180.5L498.3 203.4M476.9 182.5L480.6 210.3M472.6 183.1L476.2 210.9M466.9 182.5L457.3 208.8M462.8 181.0L453.2 207.3"/>
+        <path class="sp-house" d="M453.9 135.1L441.8 117.2A54 54 0 1 1 441.8 206.8L453.9 188.9"/>
+        <circle class="sp-turntable" cx="472" cy="162" r="18"/>
+        <path class="sp-rail" d="M454 159H490M454 165H490"/>
+        <circle class="sp-pivot" cx="472" cy="162" r="4"/>
+        <text class="sp-label" x="10" y="326">backshop</text>
+        <text class="sp-label" x="528" y="326" text-anchor="end">roundhouse<tspan class="sp-pivot">.</tspan></text>
+        </svg>
+        <!-- siteplan:end -->
+        <figcaption>A backshop is where locomotives are built and overhauled. The roundhouse is where they run.</figcaption>
+      </figure>
+    </section>
+
+    <section id="engines" class="shell band" aria-labelledby="engines-title">
+      <div class="band-head">
+        <h2 id="engines-title" class="band-title">Engine images</h2>
+        <p class="band-lede">One image per engine and backend.</p>
+      </div>
+
+      <div class="matrix">
+        <div class="mx-head" aria-hidden="true">
+          <span class="mx-corner">Engine</span>
+          <span class="mx-colhead"><code>rocm</code><span>AMD GPU</span></span>
+          <span class="mx-colhead"><code>vulkan</code><span>Mesa RADV, no ROCm</span></span>
+          <span class="mx-colhead"><code>npu</code><span>XDNA2, Ryzen AI</span></span>
+        </div>
+        <ul class="mx-rows">
+          <li class="mx-row">
+            <div class="mx-engine">
+              <h3>llama.cpp</h3>
+              <p>Any branch, PR, tag or commit. Serve or bench.</p>
+            </div>
+            <ul class="mx-bays">
+              <li class="mx-cell" data-bay="rocm">
+                <span class="plate-bay">rocm</span>
+                <span class="plate-file"><span class="wordmark-block" aria-hidden="true"></span>llamacpp:rocm&lt;ver&gt;-&lt;arch&gt;-&lt;ref&gt;</span>
+                <span class="plate-make">make llamacpp REF=master</span>
+              </li>
+              <li class="mx-cell" data-bay="vulkan">
+                <span class="plate-bay">vulkan</span>
+                <span class="plate-file"><span class="wordmark-block" aria-hidden="true"></span>llamacpp:vulkan-mesa&lt;mesa-ver&gt;-&lt;ref&gt;</span>
+                <span class="plate-make">make llamacpp BACKEND=vulkan REF=b11515</span>
+                <span class="plate-scope">Every RDNA generation, and every Vulkan GPU.</span>
+              </li>
+              <li class="mx-cell is-empty" data-bay="npu" aria-hidden="true"></li>
+            </ul>
+          </li>
+          <li class="mx-row">
+            <div class="mx-engine">
+              <h3>vLLM</h3>
+              <p>De-vendored torch and vLLM stack.</p>
+            </div>
+            <ul class="mx-bays">
+              <li class="mx-cell" data-bay="rocm">
+                <span class="plate-bay">rocm</span>
+                <span class="plate-file"><span class="wordmark-block" aria-hidden="true"></span>vllm:rocm&lt;ver&gt;-&lt;arch&gt;</span>
+                <span class="plate-make">make vllm</span>
+              </li>
+              <li class="mx-cell is-empty" data-bay="vulkan" aria-hidden="true"></li>
+              <li class="mx-cell is-empty" data-bay="npu" aria-hidden="true"></li>
+            </ul>
+          </li>
+          <li class="mx-row">
+            <div class="mx-engine">
+              <h3>Lucebox</h3>
+              <p><code>dflash_server</code>, built from source.</p>
+            </div>
+            <ul class="mx-bays">
+              <li class="mx-cell" data-bay="rocm">
+                <span class="plate-bay">rocm</span>
+                <span class="plate-file"><span class="wordmark-block" aria-hidden="true"></span>lucebox:&lt;ref&gt;-&lt;arch&gt;</span>
+                <span class="plate-make">make lucebox</span>
+                <span class="plate-scope"><code>gfx1100</code>, <code>gfx1151</code>, <code>gfx1201</code>.</span>
+              </li>
+              <li class="mx-cell is-empty" data-bay="vulkan" aria-hidden="true"></li>
+              <li class="mx-cell is-empty" data-bay="npu" aria-hidden="true"></li>
+            </ul>
+          </li>
+          <li class="mx-row">
+            <div class="mx-engine">
+              <h3>HRX Loom</h3>
+              <p>Model compiler and serving engine.</p>
+            </div>
+            <ul class="mx-bays">
+              <li class="mx-cell" data-bay="rocm">
+                <span class="plate-bay">rocm</span>
+                <span class="plate-file"><span class="wordmark-block" aria-hidden="true"></span>loom:rocm-&lt;loom-ver&gt;</span>
+                <span class="plate-make">make loom</span>
+                <span class="plate-scope">Bundled <code>libamdf</code>, no ROCm SDK.</span>
+              </li>
+              <li class="mx-cell" data-bay="vulkan">
+                <span class="plate-bay">vulkan</span>
+                <span class="plate-file"><span class="wordmark-block" aria-hidden="true"></span>loom:vulkan-mesa&lt;mesa-ver&gt;-&lt;loom-ver&gt;</span>
+                <span class="plate-make">make loom BACKEND=vulkan</span>
+                <span class="plate-scope">Vulkan 1.3.</span>
+              </li>
+              <li class="mx-cell is-empty" data-bay="npu" aria-hidden="true"></li>
+            </ul>
+          </li>
+          <li class="mx-row">
+            <div class="mx-engine">
+              <h3>Infinity</h3>
+              <p>OpenAI-compatible text and image embeddings.</p>
+            </div>
+            <ul class="mx-bays">
+              <li class="mx-cell" data-bay="rocm">
+                <span class="plate-bay">rocm</span>
+                <span class="plate-file"><span class="wordmark-block" aria-hidden="true"></span>infinity:&lt;infinity-ver&gt;-rocm&lt;ver&gt;-&lt;arch&gt;</span>
+                <span class="plate-make">make pytorch &amp;&amp; make infinity</span>
+                <span class="plate-scope">On the <code>pytorch</code> base.</span>
+              </li>
+              <li class="mx-cell is-empty" data-bay="vulkan" aria-hidden="true"></li>
+              <li class="mx-cell is-empty" data-bay="npu" aria-hidden="true"></li>
+            </ul>
+          </li>
+          <li class="mx-row">
+            <div class="mx-engine">
+              <h3>FastFlowLM</h3>
+              <p>LLM serving on the XDNA2 NPU.</p>
+            </div>
+            <ul class="mx-bays">
+              <li class="mx-cell is-empty" data-bay="rocm" aria-hidden="true"></li>
+              <li class="mx-cell is-empty" data-bay="vulkan" aria-hidden="true"></li>
+              <li class="mx-cell" data-bay="npu">
+                <span class="plate-bay">npu</span>
+                <span class="plate-file"><span class="wordmark-block" aria-hidden="true"></span>flm:&lt;flm-ver&gt;-hrx&lt;hrx-ver&gt;</span>
+                <span class="plate-make">make flm</span>
+                <span class="plate-scope">The driver is the host's in-kernel <code>amdxdna</code>.</span>
+              </li>
+            </ul>
+          </li>
+          <li class="mx-row mx-row-open">
+            <div class="mx-engine">
+              <h3>Your engine</h3>
+            </div>
+            <a class="mx-open" href="#extend">Add your own engine</a>
+          </li>
+        </ul>
+      </div>
+
+      <div class="mx-foot">
+        <p class="mx-note">NVIDIA support is planned. <a href="docs/reference/hardware-support.html">Hardware support</a></p>
+        <table class="targets">
+          <caption>Default <code>GPU_TARGETS</code> for the <code>rocm</code> images</caption>
+          <tbody>
+            <tr><th scope="row"><code>gfx1100</code></th><td>RDNA3</td><td>Radeon RX 7900 XTX and XT</td></tr>
+            <tr><th scope="row"><code>gfx1150</code></th><td>RDNA3.5</td><td>Strix Point, for example Radeon 890M</td></tr>
+            <tr><th scope="row"><code>gfx1151</code></th><td>RDNA3.5</td><td>Strix Halo</td></tr>
+            <tr><th scope="row"><code>gfx1201</code></th><td>RDNA4</td><td>Radeon AI PRO R9700</td></tr>
+            <tr><th scope="row"><code>ENABLE_CDNA=1</code></th><td>CDNA</td><td>Opt-in: <code>gfx908</code>, <code>gfx90a</code>, <code>gfx942</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="bases" class="shell band" aria-labelledby="bases-title">
+      <div class="band-head">
+        <h2 id="bases-title" class="band-title">Base images</h2>
+        <p class="band-lede">Engines that use the ROCm SDK are thin layers on these. Pull one and build on it.</p>
+      </div>
+
+      <ul class="bases">
+        <li class="base-row">
+          <div class="mx-engine">
+            <h3><code>rocm-build</code></h3>
+            <p>The ROCm SDK to compile against: headers, <code>amdclang++</code>, CMake configs, host toolchain.</p>
+          </div>
+          <div class="plate">
+            <span class="plate-make">podman pull ghcr.io/roundhouse-is/rocm-build:10.1.0a20260822-gfx1201</span>
+            <span class="plate-make">make bases</span>
+          </div>
+        </li>
+        <li class="base-row">
+          <div class="mx-engine">
+            <h3><code>rocm-runtime</code></h3>
+            <p>The slim runtime to ship on, with comgr, the rocBLAS and hipBLASLt kernels and device code for the targeted GPUs.</p>
+          </div>
+          <div class="plate">
+            <span class="plate-make">podman pull ghcr.io/roundhouse-is/rocm-runtime:10.1.0a20260822-gfx1201</span>
+            <span class="plate-make">make bases</span>
+          </div>
+        </li>
+        <li class="base-row">
+          <div class="mx-engine">
+            <h3><code>pytorch</code></h3>
+            <p>The de-vendored torch stack and Triton JIT runtime, in a venv at <code>/opt/pytorch-venv</code>.</p>
+          </div>
+          <div class="plate">
+            <span class="plate-make">podman pull ghcr.io/roundhouse-is/pytorch:rocm10.1.0a20260822-gfx1201</span>
+            <span class="plate-make">make pytorch</span>
+          </div>
+        </li>
+      </ul>
+      <p class="aside-note">Use the base built for the same GPU targets as your code: the runtime ships kernels for exactly the targets in its tag. <a href="docs/guides/consuming-backshop.html#2-consuming-a-base">Consuming a base</a></p>
+    </section>
+
+    <section id="extend" class="shell band" aria-labelledby="extend-title">
+      <div class="band-head">
+        <h2 id="extend-title" class="band-title">Your own engine</h2>
+        <p class="band-lede"><a href="docs/guides/consuming-backshop.html">Consuming and extending backshop</a></p>
+      </div>
+
+      <ul class="ways">
+        <li class="way">
+          <div class="mx-engine">
+            <h3>Build on a base</h3>
+            <p>Compile <code>FROM</code> the build base, ship <code>FROM</code> the runtime base. Pin by digest in production.</p>
+          </div>
+          <figure class="terminal" aria-label="A Containerfile built on the bases">
+<pre tabindex="0"><span class="t-cmd">ARG</span> BUILD_IMAGE=ghcr.io/roundhouse-is/rocm-build:10.1.0a20260822-gfx1201
+<span class="t-cmd">ARG</span> RUNTIME_IMAGE=ghcr.io/roundhouse-is/rocm-runtime:10.1.0a20260822-gfx1201
+
+<span class="t-cmd">FROM</span> <span class="t-out">${BUILD_IMAGE}</span> AS build
+<span class="t-cmd">COPY</span> . /src
+<span class="t-cmd">RUN</span> cd /src \
+ &amp;&amp; cmake -B build -G Ninja -DCMAKE_HIP_ARCHITECTURES=gfx1201 \
+ &amp;&amp; cmake --build build
+
+<span class="t-cmd">FROM</span> <span class="t-out">${RUNTIME_IMAGE}</span>
+<span class="t-cmd">COPY</span> --from=build /src/build/app /usr/local/bin/app</pre>
+          </figure>
+        </li>
+        <li class="way">
+          <div class="mx-engine">
+            <h3>Fork an engine</h3>
+            <p>The same engine from another source is a recipe. <code>make recipe/myfork</code> builds it in the existing engine and reuses its cached layers. The recipe can live in your own repository, and the backshop GitHub Action builds it in CI. <a href="docs/guides/recipe-specification.html">Recipe specification</a></p>
+          </div>
+          <figure class="terminal" aria-label="A recipe file for a fork">
+<pre tabindex="0"><span class="t-note"># recipes/myfork.mk</span>
+<span class="t-note"># Description: my llama.cpp fork with a patched attention kernel</span>
+RECIPE_LINEAGE := llamacpp
+RECIPE_REPO    := owner/fork
+RECIPE_REF     ?= main</pre>
+          </figure>
+        </li>
+        <li class="way">
+          <div class="mx-engine">
+            <h3>Add an engine</h3>
+            <p>A directory, and one <code>include</code> line in the Makefile. <a href="docs/guides/consuming-backshop.html#4-adding-an-engine">Adding an engine</a></p>
+          </div>
+          <figure class="terminal" aria-label="The files of an engine directory">
+<pre tabindex="0">engines/loom/
+  Containerfile.rocm     <span class="t-note"># or .vulkan, .npu</span>
+  loom.mk                <span class="t-note"># pins, variables, targets</span>
+  .containerignore</pre>
+          </figure>
+        </li>
+      </ul>
+    </section>
+
+    <section id="build" class="shell band" aria-labelledby="build-title">
+      <div class="band-head">
+        <h2 id="build-title" class="band-title">Pull or build</h2>
+        <p class="band-lede">Published images and local builds use the same names and tags.</p>
+      </div>
+
+      <ul class="ways">
+        <li class="way">
+          <div class="mx-engine">
+            <h3>Pull</h3>
+            <p>Images are published under <code>ghcr.io/roundhouse-is/</code>. The tag carries the ROCm version and GPU targets, or the Mesa build, then the engine ref. <a href="docs/reference/matrix-and-tags.html#1-container-image-tag-syntax">Tag specification</a></p>
+          </div>
+          <figure class="terminal terminal-wrap" aria-label="Pulling and running a published image">
+<pre tabindex="0"><span class="t-prompt">$ </span><span class="t-cmd">podman pull ghcr.io/roundhouse-is/llamacpp:rocm10.1.0a20260822-gfx1201-master</span>
+<span class="t-prompt">$ </span><span class="t-cmd">podman pull ghcr.io/roundhouse-is/llamacpp:vulkan-mesa26.2.7-1.fc44-b11515</span>
+<span class="t-prompt">$ </span><span class="t-cmd">podman pull ghcr.io/roundhouse-is/flm:1.0.13-1.fc44-hrx0.3.0-7.fc44</span>
+
+<span class="t-note"># on the target host</span>
+<span class="t-prompt">$ </span><span class="t-cmd">make run \
+    IMG=ghcr.io/roundhouse-is/llamacpp:rocm10.1.0a20260822-gfx1201-master \
+    MODELS=/path/to/hf-cache MODEL=sub/dir/model.gguf DEVICE=0 PORT=8090</span></pre>
+          </figure>
+        </li>
+        <li class="way">
+          <div class="mx-engine">
+            <h3>Build</h3>
+            <p>The <code>bases</code>, <code>llamacpp</code>, <code>vllm</code> and <code>lucebox</code> targets need podman and no GPU: the target list is a cross-compile target. <code>make run</code> needs an idle GPU on the host.</p>
+          </div>
+          <figure class="terminal" aria-label="Build commands">
+<pre tabindex="0"><span class="t-prompt">$ </span><span class="t-cmd">make rocm/fetch</span>            <span class="t-note"># once: the ROCm SDK tarball for GPU_TARGETS</span>
+<span class="t-prompt">$ </span><span class="t-cmd">make bases</span>                 <span class="t-note"># once: rocm-build and rocm-runtime</span>
+<span class="t-prompt">$ </span><span class="t-cmd">make llamacpp REF=master</span>   <span class="t-note"># compiles on the first, ships on the second</span>
+
+<span class="t-note"># Vulkan and NPU images need neither the SDK nor the bases</span>
+<span class="t-prompt">$ </span><span class="t-cmd">make llamacpp BACKEND=vulkan REF=b11515</span>
+<span class="t-prompt">$ </span><span class="t-cmd">make flm</span></pre>
+          </figure>
+        </li>
+      </ul>
+
+      <div class="lineage">
+        <div>
+          <h3>On the ROCm bases</h3>
+          <div class="track">
+            <span class="root">rocm-build + rocm-runtime</span>
+            <ul>
+              <li><b>llamacpp</b></li>
+              <li><b>lucebox</b></li>
+              <li><b>vllm</b></li>
+              <li><span class="root">pytorch</span>
+                <ul>
+                  <li><b>infinity</b></li>
+                  <li class="is-open"><b>your engine</b></li>
+                </ul>
+              </li>
+              <li class="is-open"><b>your engine</b></li>
+            </ul>
+          </div>
+        </div>
+        <div>
+          <h3>On Fedora, pinned by digest</h3>
+          <div class="track">
+            <span class="root">fedora-minimal</span>
+            <ul>
+              <li><b>llamacpp</b> <small>Vulkan, with a pinned and signed Mesa build</small></li>
+              <li><b>loom</b> <small>libamdf or Vulkan, from a SHA256-pinned wheel</small></li>
+              <li><b>flm</b> <small>NPU, from RPMs checked against a pinned key</small></li>
+            </ul>
+          </div>
+        </div>
+        <dl class="checks">
+          <div>
+            <dt><code>make help</code></dt>
+            <dd>lists every target.</dd>
+          </div>
+          <div>
+            <dt><code>podman build</code></dt>
+            <dd>works without make: each engine directory is its own build context.</dd>
+          </div>
+          <div>
+            <dt><code>SBOM=1</code></dt>
+            <dd>attaches CycloneDX and SPDX documents to the image.</dd>
+          </div>
+          <div>
+            <dt><code>make portable/tarball</code></dt>
+            <dd>extracts llama.cpp with its ROCm runtime, and fails if a library does not resolve from the bundle.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section id="roundhouse" class="shell band" aria-labelledby="roundhouse-title">
+      <div class="band-head">
+        <h2 id="roundhouse-title" class="band-title">Roundhouse runs engines, backshop builds them.</h2>
+        <p class="band-lede"><a href="https://roundhouse.is/">Roundhouse</a> joins the machines you own into one private AI service, and selects engine images by hardware key. backshop does not need it: the images run under plain podman.</p>
+      </div>
+    </section>
+
+    <section id="docs" class="shell band" aria-labelledby="docs-title">
+      <div class="band-head">
+        <h2 id="docs-title" class="band-title">Docs</h2>
+        <div class="docs-actions">
+          <a class="button button-primary" href="docs/">Read the docs</a>
+          <a class="button" href="source/">Browse the source</a>
+        </div>
+      </div>
+
+      <ul class="shelf">
+        <li><a href="docs/architecture/">Architecture</a></li>
+        <li><a href="docs/adr/">Decisions</a></li>
+        <li><a href="docs/guides/">Guides</a></li>
+        <li><a href="docs/reference/">Reference</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="shell site-footer">
+    <span>Part of the Roundhouse family.</span>
+    <span>© 2026 Roundhouse</span>
+  </footer>
+</body>
+</html>

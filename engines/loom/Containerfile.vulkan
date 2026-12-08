@@ -1,0 +1,142 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# HRX Loom (Vulkan 1.3, Mesa RADV) on Fedora. No ROCm SDK.
+# Targets: wheel / mesa / serve / import. Build through
+# `make loom BACKEND=vulkan`, which passes the digest-pinned Fedora bases,
+# the Koji-pinned Mesa RADV build, and the SHA256-pinned wheel from
+# versions/common.mk and versions/amd.mk.
+# Design rationale: AGENTS.md §6, §8; docs/architecture/backends.md.
+# ---------------------------------------------------------------------------
+
+ARG BUILD_IMAGE
+ARG RUNTIME_IMAGE
+
+# Fetch the pinned hrx-loom wheel from PyPI, verify its SHA256, confirm its
+# metadata version matches LOOM_VERSION, and unpack the native tools and
+# runtime libraries from the wheel's scripts payload.
+FROM ${BUILD_IMAGE} AS wheel
+ARG LOOM_VERSION
+ARG LOOM_WHL_URL
+ARG LOOM_WHL_SHA256
+RUN test -n "${LOOM_VERSION}" && test -n "${LOOM_WHL_URL}" && test -n "${LOOM_WHL_SHA256}" \
+    || { echo "LOOM_VERSION, LOOM_WHL_URL and LOOM_WHL_SHA256 are required: build via 'make loom BACKEND=vulkan'" >&2; exit 1; }
+RUN printf '%s' "${LOOM_VERSION}" | grep -qxE '[0-9]+(\.[0-9]+)+([a-z0-9.+-]*)?' \
+    || { echo "LOOM_VERSION=${LOOM_VERSION} is malformed" >&2; exit 1; }
+RUN printf '%s' "${LOOM_WHL_SHA256}" | grep -qxE '[0-9a-f]{64}' \
+    || { echo "LOOM_WHL_SHA256=${LOOM_WHL_SHA256} is not a 64-digit lower-case hex SHA256" >&2; exit 1; }
+RUN --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    dnf install -y --setopt=install_weak_deps=False --nodocs unzip
+RUN mkdir -p /wheels /unpack /loom-bin \
+    && whl="/wheels/hrx_loom-${LOOM_VERSION}-py3-none-manylinux_2_39_x86_64.whl" \
+    && curl -fsSL -o "${whl}" "${LOOM_WHL_URL}" \
+    && printf '%s  %s\n' "${LOOM_WHL_SHA256}" "${whl}" | sha256sum -c - \
+    && unzip -q "${whl}" \
+         "hrx_loom-${LOOM_VERSION}.data/scripts/*" \
+         "hrx_loom-${LOOM_VERSION}.dist-info/METADATA" \
+         -d /unpack \
+    && grep -qx "Version: ${LOOM_VERSION}" "/unpack/hrx_loom-${LOOM_VERSION}.dist-info/METADATA" \
+    && cp -a "/unpack/hrx_loom-${LOOM_VERSION}.data/scripts/." /loom-bin/ \
+    && chmod 0755 /loom-bin/* \
+    && test -x /loom-bin/loom-serve \
+    && test -x /loom-bin/amdf-info \
+    && test -f /loom-bin/libiree.so \
+    && test -f /loom-bin/libloomc.so
+
+# Mesa comes from Koji at the exact build pinned in versions/common.mk, not
+# from the moving updates repo, so the RADV driver in the image is the one
+# recorded in its tag and label. Only the two RPMs, each signed by
+# MESA_SIGNING_KEY, are accepted; rpm 6 checks digests only by default, so the
+# signature level is forced.
+FROM ${BUILD_IMAGE} AS mesa
+ARG MESA_VERSION
+ARG MESA_KOJI
+ARG MESA_SIGNING_KEY
+RUN test -n "${MESA_VERSION}" && test -n "${MESA_KOJI}" && test -n "${MESA_SIGNING_KEY}" \
+    || { echo "MESA_VERSION, MESA_KOJI and MESA_SIGNING_KEY are required: build via 'make loom BACKEND=vulkan'" >&2; exit 1; }
+RUN printf '%s' "${MESA_VERSION}" | grep -qxE '[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+' \
+    || { echo "MESA_VERSION=${MESA_VERSION} is not <version>-<release>.fc<N>" >&2; exit 1; }
+RUN printf '%s' "${MESA_SIGNING_KEY}" | grep -qxE '[0-9a-f]{8}' \
+    || { echo "MESA_SIGNING_KEY=${MESA_SIGNING_KEY} is not an 8-digit key id" >&2; exit 1; }
+RUN fc="fc$(rpm -E %fedora)"; \
+    case "${MESA_VERSION}" in *."${fc}") ;; \
+      *) echo "MESA_VERSION=${MESA_VERSION} is not a ${fc} build" >&2; exit 1 ;; \
+    esac; \
+    ver="${MESA_VERSION%-*}"; rel="${MESA_VERSION##*-}"; \
+    mkdir /rpms && cd /rpms \
+    && for p in mesa-vulkan-drivers mesa-filesystem; do \
+         curl -fsSLO "${MESA_KOJI}/${ver}/${rel}/data/signed/${MESA_SIGNING_KEY}/x86_64/${p}-${MESA_VERSION}.x86_64.rpm" || exit 1; \
+       done \
+    && rpmkeys --import "/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$(rpm -E %fedora)-primary"
+RUN n=0; \
+    for f in /rpms/*.rpm; do \
+      n=$((n + 1)); \
+      out=$(rpmkeys -Kv --define '_pkgverify_level all' "${f}") \
+        || { printf '%s\n' "${out}" >&2; echo "${f}: signature check failed" >&2; exit 1; }; \
+      printf '%s\n' "${out}"; \
+      printf '%s\n' "${out}" | grep -qiE "signature, key (id|fingerprint): [0-9a-f]*${MESA_SIGNING_KEY}: OK" \
+        || { echo "${f}: not signed by key ${MESA_SIGNING_KEY}" >&2; exit 1; }; \
+    done; \
+    [ "${n}" -eq 2 ] || { echo "expected 2 Mesa RPMs, found ${n}" >&2; exit 1; }
+
+# Minimal native serving image on Vulkan (Mesa RADV). Loom dynamically loads
+# libvulkan.so.1; VK_DRIVER_FILES pins the loader to RADV so lavapipe never
+# runs silently on CPU.
+FROM ${RUNTIME_IMAGE} AS serve
+ARG MESA_VERSION
+ARG LOOM_VERSION
+ARG LOOM_WHL_SHA256
+RUN --mount=type=bind,from=mesa,source=/rpms,target=/rpms \
+    --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        /rpms/*.rpm vulkan-loader libstdc++ \
+    && test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' mesa-vulkan-drivers)" = "${MESA_VERSION}" \
+    && test -f /usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+COPY --from=wheel /loom-bin/ /usr/local/bin/
+RUN for b in amdf-info libiree.so libloomc.so loom-benchmark loom-check \
+             loom-compile loom-format loom-import-cxx loom-link loom-opt \
+             loom-run loom-serve loom-test; do \
+      test -f "/usr/local/bin/${b}" || { echo "missing /usr/local/bin/${b}" >&2; exit 1; }; \
+      if ldd "/usr/local/bin/${b}" 2>&1 | grep -q 'not found'; then \
+        ldd "/usr/local/bin/${b}" >&2; \
+        echo "${b}: unresolved shared library" >&2; \
+        exit 1; \
+      fi; \
+    done \
+    && /usr/local/bin/loom-serve --version \
+    && /usr/local/bin/loom-run --list_drivers | grep -q 'vulkan:'
+# RADV only: mesa-vulkan-drivers also ships lavapipe, a CPU Vulkan driver that
+# would otherwise be picked up silently when RADV cannot open the GPU.
+ENV VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/loom-serve"]
+CMD ["--help"]
+LABEL org.opencontainers.image.title="loom" \
+      org.opencontainers.image.description="HRX Loom (Vulkan, Mesa RADV): serve" \
+      org.opencontainers.image.version="${LOOM_VERSION}" \
+      loom.backend="vulkan" \
+      loom.version="${LOOM_VERSION}" \
+      loom.wheel-sha256="${LOOM_WHL_SHA256}" \
+      mesa.version="${MESA_VERSION}"
+
+FROM serve AS import
+ARG LOOM_VERSION
+RUN --mount=type=bind,from=wheel,source=/wheels,target=/wheels \
+    --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        python3 python3-pip ca-certificates \
+    && python3 -m venv --without-pip /opt/loom-venv \
+    && python3 -m pip --python /opt/loom-venv/bin/python install --no-cache-dir \
+        "/wheels/hrx_loom-${LOOM_VERSION}-py3-none-manylinux_2_39_x86_64.whl[hf]" \
+    && for f in /usr/local/bin/amdf-info /usr/local/bin/loom-* /usr/local/bin/lib*.so; do \
+         base=$(basename "${f}"); \
+         if [ -e "/opt/loom-venv/bin/${base}" ]; then \
+           ln -sf "${f}" "/opt/loom-venv/bin/${base}"; \
+         fi; \
+       done \
+    && microdnf remove -y python3-pip \
+    && /opt/loom-venv/bin/loom-fetch --help >/dev/null
+ENV PATH="/opt/loom-venv/bin:${PATH}"
+ENTRYPOINT ["/opt/loom-venv/bin/loom-fetch"]
+CMD ["--help"]
+LABEL org.opencontainers.image.title="loom-import" \
+      org.opencontainers.image.description="HRX Loom (Vulkan, Mesa RADV): import (serve + loom-fetch[hf])"

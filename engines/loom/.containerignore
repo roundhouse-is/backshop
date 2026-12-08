@@ -1,0 +1,4 @@
+# The build graph, the pins, docs and this file are for humans; no image reads them.
+*.mk
+.containerignore
+README.md

@@ -1,0 +1,73 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# Infinity (michaelfeil/infinity) OpenAI-compatible embedding server on the
+# torch-only ROCm image (`make vllm WITH_VLLM=0`, tagged pytorch).
+# Build through `make infinity`; pins come from versions/amd.mk.
+# Reference: AGENTS.md §9; engines/infinity/README.md.
+# ---------------------------------------------------------------------------
+
+ARG PYTORCH_IMAGE
+FROM ${PYTORCH_IMAGE}
+
+ARG INFINITY_VERSION
+ARG INFINITY_WHL_URL
+ARG INFINITY_WHL_SHA256
+ARG INFINITY_TRANSFORMERS
+ARG GPU_TARGETS
+
+COPY requirements.in /tmp/infinity/requirements.in
+COPY patches /tmp/infinity/patches
+
+# uv and patch live only inside this RUN (uv in a throwaway venv under /tmp,
+# patch installed and removed again). The server's dependencies resolve with
+# torch overridden to its public version and install --no-deps, so the
+# de-vendored ROCm torch stack is never replaced (AGENTS.md §3.6 item 5); the
+# assertion below fails the build if it was.
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    --mount=type=cache,target=/var/cache/dnf,sharing=locked \
+    set -eu; \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs patch; \
+    /usr/bin/python3 -m venv /tmp/uvenv; \
+    /tmp/uvenv/bin/pip install --quiet --disable-pip-version-check uv; \
+    uv() { /tmp/uvenv/bin/uv "$@"; }; \
+    curl -fsSL -o /tmp/infinity/infinity_emb-${INFINITY_VERSION}-py3-none-any.whl "${INFINITY_WHL_URL}"; \
+    echo "${INFINITY_WHL_SHA256}  /tmp/infinity/infinity_emb-${INFINITY_VERSION}-py3-none-any.whl" | sha256sum -c -; \
+    torch_public="$(python -c 'import torch; print(torch.__version__.split("+")[0])')"; \
+    echo "torch==${torch_public}" > /tmp/infinity/override.txt; \
+    sed "s/@INFINITY_TRANSFORMERS@/${INFINITY_TRANSFORMERS}/" /tmp/infinity/requirements.in > /tmp/infinity/requirements.txt; \
+    uv pip compile --python "${VIRTUAL_ENV}/bin/python" --no-header --no-annotate \
+        --override /tmp/infinity/override.txt /tmp/infinity/requirements.txt \
+      | grep -viE '^(torch|torchvision|torchaudio|triton|pytorch-triton-rocm|nvidia-|cuda-|rocm)' \
+      > /tmp/infinity/requirements.lock; \
+    uv pip install --python "${VIRTUAL_ENV}/bin/python" --no-deps -r /tmp/infinity/requirements.lock; \
+    uv pip install --python "${VIRTUAL_ENV}/bin/python" --no-deps \
+        /tmp/infinity/infinity_emb-${INFINITY_VERSION}-py3-none-any.whl; \
+    site="$(python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"; \
+    for p in /tmp/infinity/patches/*.patch; do \
+      echo "applying ${p##*/}"; patch -p1 -d "$site" --forward --batch < "$p"; \
+    done; \
+    uv pip freeze --python "${VIRTUAL_ENV}/bin/python" > "${VIRTUAL_ENV}/SBOM-pip.txt"; \
+    grep -iE '^torch[ @=].*rocm' "${VIRTUAL_ENV}/SBOM-pip.txt" \
+      || { echo "FATAL: torch is not a +rocm build after the Infinity install" >&2; exit 1; }; \
+    rm -rf /tmp/infinity /tmp/uvenv; \
+    microdnf remove -y patch; microdnf clean all
+
+RUN --network=none python -I -c \
+    "import torch, transformers, cv2, infinity_emb; \
+     from infinity_emb.transformer.vision.torch_vision import _TextImageProcessor; \
+     assert torch.version.hip, 'not a ROCm torch'; \
+     print('infinity', infinity_emb.__version__, 'transformers', transformers.__version__, 'torch', torch.__version__)"
+
+ENV INFINITY_ANONYMOUS_USAGE_STATS=0 \
+    DO_NOT_TRACK=1 \
+    HF_HUB_DISABLE_TELEMETRY=1
+
+LABEL org.opencontainers.image.title="infinity" \
+      org.opencontainers.image.version="${INFINITY_VERSION}" \
+      org.opencontainers.image.description="Infinity embedding server on the backshop ROCm torch image" \
+      io.backshop.engine="infinity" \
+      io.backshop.backend="rocm" \
+      io.backshop.gfx="${GPU_TARGETS}"
+
+EXPOSE 7997
+ENTRYPOINT ["infinity_emb", "v2"]

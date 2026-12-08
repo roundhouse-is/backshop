@@ -1,0 +1,130 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# rocm-therock: version-parameterized ROCm base (AMD TheRock portable SDK).
+# Targets: build / prune / runtime. Build through `make bases`, which passes
+# the pins from versions/amd.mk.
+# Reference: AGENTS.md §1, §3.2; docs/adr/0001-comgr-retention-gfx1201.md.
+# ---------------------------------------------------------------------------
+
+ARG FEDORA_VERSION
+ARG ROCM_VERSION
+ARG THEROCK_TARBALL
+ARG GPU_TARGETS
+ARG ROCM_PATH=/opt/rocm
+
+FROM registry.fedoraproject.org/fedora-minimal:${FEDORA_VERSION} AS build
+ARG ROCM_VERSION GPU_TARGETS ROCM_PATH THEROCK_TARBALL
+
+RUN --mount=type=cache,target=/var/cache/dnf,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        gcc-c++ \
+        libstdc++-devel \
+        glibc-devel \
+        cmake \
+        ninja-build \
+        ccache \
+        git \
+        make \
+        binutils \
+        findutils \
+        tar \
+        gzip \
+        which \
+        libcurl-devel \
+        ca-certificates \
+    && microdnf clean all
+
+RUN test -n "${ROCM_VERSION}" && test -n "${THEROCK_TARBALL}" && test -n "${GPU_TARGETS}" \
+    || { echo "ROCM_VERSION, THEROCK_TARBALL and GPU_TARGETS are required: build via 'make bases'" >&2; exit 1; }
+
+# Unpack the SDK and drop the per-arch kernel data (rocBLAS/hipBLASLt/
+# hipSPARSELt Tensile files, .kpack device code, MIOpen kernels and databases)
+# of every arch outside GPU_TARGETS, in one RUN so the dropped bytes never
+# reach a layer (AGENTS.md §3.2). Compiler, headers and tools are untouched.
+# relabel=shared lets the bind mount through on SELinux-enforcing hosts.
+RUN --mount=type=bind,source=therock/dist,target=/dist,relabel=shared \
+    set -eu; \
+    mkdir -p "${ROCM_PATH}"; \
+    tar -xzf "/dist/${THEROCK_TARBALL}" -C "${ROCM_PATH}"; \
+    cd "${ROCM_PATH}"; \
+    targets="$(echo "${GPU_TARGETS}" | tr ';' ' ')"; \
+    find lib .kpack share/miopen -depth -name '*gfx*' -not -path 'lib/llvm/*' 2>/dev/null \
+      | while IFS= read -r p; do \
+          keep=0; for t in $targets; do case "$p" in *"$t"*) keep=1; break ;; esac; done; \
+          [ "$keep" = 1 ] || rm -rf "$p"; \
+        done; \
+    for t in $targets; do \
+      n=$(find lib/rocblas/library -path "*$t*" -type f | wc -l); \
+      echo "rocBLAS kernel files for $t: $n"; \
+      [ "$n" -gt 0 ] || { echo "${THEROCK_TARBALL} has no rocBLAS kernels for $t: set FAMILY to a tarball that covers GPU_TARGETS" >&2; exit 1; }; \
+    done; \
+    du -sh "${ROCM_PATH}"
+
+ENV ROCM_PATH=${ROCM_PATH} \
+    HIP_PATH=${ROCM_PATH} \
+    PATH=${ROCM_PATH}/bin:/usr/bin:${PATH} \
+    LD_LIBRARY_PATH=${ROCM_PATH}/lib \
+    CMAKE_PREFIX_PATH=${ROCM_PATH} \
+    CCACHE_DIR=/ccache \
+    CCACHE_MAXSIZE=10G
+
+RUN printf '%s\n' "${ROCM_PATH}/lib" > /etc/ld.so.conf.d/rocm-therock.conf && ldconfig
+
+RUN hipconfig --version && "${ROCM_PATH}/bin/amdclang++" --version | head -1 \
+    && echo "TheRock SDK ${ROCM_VERSION} (${GPU_TARGETS}) toolchain OK"
+
+WORKDIR /src
+LABEL org.opencontainers.image.title="rocm-build" \
+      amd.gpu-targets="${GPU_TARGETS}" \
+      org.opencontainers.image.version="${ROCM_VERSION}" \
+      org.opencontainers.image.description="TheRock portable ROCm SDK build base (default lineage)"
+
+# Extract the slim runtime SDK closure (AGENTS.md §3.2, §3.5). The SDK is
+# already scoped to GPU_TARGETS. On SDKs that use kpack, librocblas carries no
+# device code of its own and loads it from ../.kpack/blas_lib_<arch>.kpack.
+# libhipblaslt.so* ships here too, so include its arch-scoped Tensile library
+# data to avoid rocblaslt fallback errors at runtime (e.g. gfx1201).
+FROM build AS prune
+ARG ROCM_PATH GPU_TARGETS
+RUN set -eu; \
+    mkdir -p /slim/lib/llvm/lib /slim/lib/rocm_sysdeps/lib; \
+    cd "${ROCM_PATH}"; \
+    for stem in libamdhip64 librocblas librocroller libhipblas libhipblaslt \
+                librocsolver libamd_comgr libhsa-runtime64 libroctx64 \
+                librocm-core librocm_kpack librocprofiler-register liborigami; do \
+      cp -a lib/${stem}.so* /slim/lib/ 2>/dev/null || echo "MISS: $stem"; \
+    done; \
+    cp -a lib/llvm/lib/libLLVM.so* lib/llvm/lib/libclang-cpp.so* /slim/lib/llvm/lib/; \
+    cp -a lib/rocm_sysdeps/lib/*.so* /slim/lib/rocm_sysdeps/lib/; \
+    mkdir -p /slim/lib/llvm/amdgcn; cp -a lib/llvm/amdgcn/bitcode /slim/lib/llvm/amdgcn/bitcode; \
+    [ -d lib/rocblas/library ] && { mkdir -p /slim/lib/rocblas; cp -a lib/rocblas/library /slim/lib/rocblas/library; }; \
+    if [ -d lib/hipblaslt/library ]; then mkdir -p /slim/lib/hipblaslt; cp -a lib/hipblaslt/library /slim/lib/hipblaslt/library; fi; \
+    if ls .kpack/blas_lib_*.kpack >/dev/null 2>&1; then mkdir -p /slim/.kpack; cp -a .kpack/blas_lib_*.kpack /slim/.kpack/; fi; \
+    echo "== slim SDK runtime footprint (${GPU_TARGETS}) =="; du -sh /slim; \
+    echo "== all .so by size =="; find /slim/lib -name '*.so*' -type f -printf '%s\t%p\n' | sort -rn | awk '{printf "%6.1f MB  %s\n",$1/1048576,$2}'
+# Never strip .so files on TheRock (ADR 0003: 64K page alignment).
+
+FROM registry.fedoraproject.org/fedora-minimal:${FEDORA_VERSION} AS runtime
+ARG ROCM_VERSION GPU_TARGETS ROCM_PATH
+
+RUN --mount=type=cache,target=/var/cache/dnf,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        libgomp \
+        openssl-libs \
+    && microdnf clean all \
+    && rm -rf /usr/share/locale/* /usr/share/doc /usr/share/man /usr/share/info
+
+COPY --from=prune /slim ${ROCM_PATH}
+RUN { echo "${ROCM_PATH}/lib"; echo "${ROCM_PATH}/lib/llvm/lib"; \
+      echo "${ROCM_PATH}/lib/rocm_sysdeps/lib"; } > /etc/ld.so.conf.d/rocm-therock.conf \
+    && ldconfig
+
+ENV ROCM_PATH=${ROCM_PATH} \
+    HIP_PATH=${ROCM_PATH} \
+    LD_LIBRARY_PATH=${ROCM_PATH}/lib \
+    PATH=/usr/local/bin:/usr/bin:${ROCM_PATH}/bin
+
+LABEL org.opencontainers.image.title="rocm-runtime" \
+      amd.gpu-targets="${GPU_TARGETS}" \
+      org.opencontainers.image.version="${ROCM_VERSION}" \
+      org.opencontainers.image.description="Slim TheRock portable ROCm SDK runtime base (default lineage)"

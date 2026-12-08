@@ -1,0 +1,900 @@
+/* backshop landing page.
+   Family: the Roundhouse neutrals, IBM Plex, 2px and 4px radii.
+   Its own: steel plates, heavier rules and weights, crane yellow.
+   Written for a phone first; the wider layouts are added at the breakpoints. */
+
+:root {
+  color-scheme: light;
+
+  /* Roundhouse neutrals, unchanged. */
+  --bg: #FAFAF9;
+  --surface: #FFFFFF;
+  --sunken: #F5F5F4;
+  --line: #E7E5E4;
+  --line-strong: #D6D3D1;
+  --text: #1C1917;
+  --text-2: #44403C;
+  --text-3: #57534E;
+  --text-4: #716A65;
+
+  /* backshop. Crane yellow is Roundhouse's caution yellow promoted to an
+     identity colour. It is a fill, never text on a light ground: the brass
+     step carries text there. */
+  --crane: #FFD800;
+  --crane-edge: #1C1917;
+  --brass: #854D0E;
+  --on-crane: #1C1917;
+  --plate: #1C1917;
+  --plate-2: #2B2623;
+  --plate-line: #1C1917;
+  --plate-text: #FAFAF9;
+  --plate-text-2: #D6D3D1;
+  --plate-text-3: #A8A29E;
+  --rule: #1C1917;
+  --rail: #A8A29E;
+
+  /* Roundhouse purple, kept for the things that are Roundhouse. */
+  --rh: #A435CE;
+
+  --ring: #1C1917;
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --r-control: 2px;
+  --r-panel: 4px;
+  --gutter: 16px;
+  --shell: 1200px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #111114;
+    --surface: #16161A;
+    --sunken: #0D0D0F;
+    --line: #2A2A2F;
+    --line-strong: #3A3A40;
+    --text: #F4F4F5;
+    --text-2: #E4E4E7;
+    --text-3: #A1A1AA;
+    --text-4: #8E8E96;
+
+    --crane-edge: #FFD800;
+    --brass: #FFD800;
+    --plate: #1D1D22;
+    --plate-2: #26262C;
+    --plate-line: #3A3A40;
+    --plate-text: #F4F4F5;
+    --plate-text-2: #D4D4D8;
+    --plate-text-3: #A1A1AA;
+    --rule: #F4F4F5;
+    --rail: #5B5B63;
+
+    --rh: #C06AE6;
+    --ring: #FFD800;
+  }
+}
+
+@media (min-width: 600px) {
+  :root { --gutter: clamp(20px, 4vw, 32px); }
+}
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: 16px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text-2);
+  font: 400 16px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+
+a {
+  color: var(--text);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--text-4);
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--brass);
+}
+
+:where(a, [tabindex]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+  border-radius: var(--r-control);
+}
+
+::selection { background: var(--crane); color: var(--on-crane); }
+
+code, pre { font-family: var(--mono); }
+
+code {
+  font-size: 0.875em;
+  color: var(--text);
+}
+
+.skip-link {
+  position: absolute; left: var(--gutter); top: -64px; z-index: 10;
+  padding: 15px 16px;
+  background: var(--crane); color: var(--on-crane);
+  font: 600 15px/1 var(--sans);
+  text-decoration: none;
+  border-radius: var(--r-control);
+}
+
+.skip-link:focus { top: 8px; }
+
+.shell {
+  width: 100%;
+  max-width: var(--shell);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+/* Header ------------------------------------------------------------------
+   On a phone the wordmark has the first row. The second row holds the section
+   links, which scroll sideways inside their own box, then Docs and Source.
+   That is also the order in the markup, so the keyboard follows the eye.
+   From 820px everything sits in one line. No script either way. */
+
+.site-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 8px;
+  padding-top: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wordmark {
+  grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.28em;
+  justify-self: start;
+  min-height: 44px;
+  padding: 13px 0;
+  font: 600 17px/1 var(--mono);
+  letter-spacing: -0.03em;
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* The block is the mark's full stop: square-cut where Roundhouse's is round. */
+.wordmark-block {
+  display: inline-block;
+  flex: none;
+  width: 0.78em;
+  height: 0.44em;
+  background: var(--crane);
+  border: 1.5px solid var(--crane-edge);
+}
+
+.site-nav {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* The links fade out where the row is cut, as the hint that it scrolls. */
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.site-nav::-webkit-scrollbar { display: none; }
+
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 44px;
+  padding: 0 10px;
+  font: 500 14px/1 var(--sans);
+  color: var(--text-3);
+  text-decoration: none;
+}
+
+.site-nav a:first-child { padding-left: 0; }
+.site-nav a:last-child { padding-right: 28px; }
+.site-nav a:hover { color: var(--text); }
+
+.site-out { display: flex; gap: 8px; }
+
+.site-out a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--r-control);
+  font: 500 14px/1 var(--sans);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.site-out a:hover { border-color: var(--rule); }
+
+@media (min-width: 820px) {
+  .site-header {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 24px;
+    height: 72px;
+    padding: 0 var(--gutter);
+    border-bottom: 0;
+  }
+
+  .wordmark { grid-column: auto; }
+
+  .site-nav {
+    justify-content: flex-end;
+    gap: 6px;
+    overflow: visible;
+    mask-image: none;
+  }
+
+  .site-nav a:last-child { padding-right: 10px; }
+}
+
+/* Not found ---------------------------------------------------------------- */
+
+.lost { padding-top: clamp(40px, 10vh, 120px); padding-bottom: 64px; }
+
+/* Hero -------------------------------------------------------------------- */
+
+.hero {
+  display: grid;
+  gap: 32px;
+  padding-top: 24px;
+  padding-bottom: 48px;
+}
+
+.hero > * { min-width: 0; }
+
+.hero-title {
+  max-width: 17ch;
+  font: 700 clamp(2rem, 8.6vw, 3.6rem)/1.04 var(--sans);
+  letter-spacing: -0.035em;
+  color: var(--text);
+  text-wrap: balance;
+}
+
+/* The tag signs the page under the plain statement of what backshop is. */
+.hero-tag {
+  margin-top: 14px;
+  font: 600 1.0625rem/1.3 var(--sans);
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.hero-lede {
+  margin-top: 14px;
+  max-width: 54ch;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--text-3);
+  text-wrap: pretty;
+}
+
+.hero-actions,
+.docs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.hero-actions { margin-top: 22px; }
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 0 18px;
+  border: 2px solid var(--rule);
+  border-radius: var(--r-control);
+  font: 600 15px/1.2 var(--sans);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.button:hover { background: var(--sunken); }
+
+.button-primary {
+  background: var(--crane);
+  border-color: var(--crane-edge);
+  color: var(--on-crane);
+}
+
+.button-primary:hover { background: #FFE23D; }
+
+/* The plan is drawn twice by siteplan.py. The compact drawing is the default
+   so its labels stay readable in a narrow column; the wide one takes over
+   when the figure itself is wide enough. */
+.siteplan { container-type: inline-size; }
+
+.sp {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sp-compact { max-width: 430px; }
+.sp-wide { display: none; }
+
+@container (min-width: 500px) {
+  .sp-compact { display: none; }
+  .sp-wide { display: block; }
+}
+
+.siteplan figcaption {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-4);
+}
+
+.sp-wall { fill: none; stroke: var(--rule); stroke-width: 3; }
+.sp-floor { fill: var(--surface); }
+.sp-rail { fill: none; stroke: var(--rail); stroke-width: 1.5; }
+.sp-sleeper { fill: none; stroke: var(--rail); stroke-width: 9; stroke-dasharray: 1.5 7.5; opacity: 0.55; }
+.sp-pit { fill: var(--sunken); stroke: var(--rail); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.sp-table { fill: var(--surface); stroke: var(--rule); stroke-width: 1.5; }
+.sp-engine { fill: var(--plate); stroke: var(--plate-line); stroke-width: 1; }
+.sp-engine-name { fill: var(--plate-text); }
+.sp-base { fill: var(--surface); stroke: var(--rule); stroke-width: 1.5; }
+.sp-open { fill: var(--bg); stroke: var(--rule); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.sp-base-name, .sp-open-name { fill: var(--text); }
+.sp-crane { fill: var(--crane); stroke: var(--crane-edge); stroke-width: 1.5; }
+.sp-crane-rail { fill: none; stroke: var(--rule); stroke-width: 1.5; }
+.sp-trolley { fill: var(--plate); stroke: var(--plate-line); stroke-width: 1; }
+.sp-house { fill: none; stroke: var(--rule); stroke-width: 3; }
+.sp-turntable { fill: var(--surface); stroke: var(--rule); stroke-width: 1.5; }
+.sp-pivot { fill: var(--rh); }
+.sp-label { fill: var(--text); font-weight: 600; letter-spacing: -0.03em; }
+.sp text { font-family: var(--mono); font-weight: 500; }
+.sp-wide text { font-size: 12.5px; }
+.sp-compact text { font-size: 14.5px; }
+.sp-wide .sp-label { font-size: 14px; }
+.sp-compact .sp-label { font-size: 15px; }
+
+/* The one moving part: on load the crane travels down the shop to its bay
+   and the trolley runs out along the bridge. The resting position is the
+   default, so nothing depends on the animation having run. */
+@media (prefers-reduced-motion: no-preference) {
+  .sp-crane-travel { animation: crane-travel 1600ms cubic-bezier(0.16, 1, 0.3, 1) 200ms backwards; }
+  .sp-crane-travel .sp-trolley { animation: trolley-run 1100ms cubic-bezier(0.16, 1, 0.3, 1) 1300ms backwards; }
+}
+
+@keyframes crane-travel { from { transform: translateX(110px); } }
+@keyframes trolley-run { from { transform: translateY(96px); } }
+
+@media (min-width: 820px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 48px;
+    align-items: center;
+    padding-top: clamp(24px, 5vw, 64px);
+    padding-bottom: clamp(48px, 7vw, 88px);
+  }
+
+  .hero-title { font-size: clamp(2rem, 4.6vw, 3.6rem); }
+  .hero-tag { margin-top: 20px; font-size: 1.25rem; }
+  .hero-lede { margin-top: 16px; font-size: 17px; line-height: 1.6; }
+  .hero-actions { margin-top: 28px; }
+  .sp-compact { margin: 0 auto; }
+}
+
+/* A phone on its side: keep the statement and the action above the fold. */
+@media (min-width: 820px) and (max-height: 480px) {
+  .site-header { height: 56px; }
+  .hero { padding-top: 12px; align-items: start; }
+  .hero-title { font-size: 1.9rem; }
+  .hero-tag { margin-top: 10px; font-size: 1rem; }
+  .hero-lede { margin-top: 10px; font-size: 15px; line-height: 1.5; }
+  .hero-actions { margin-top: 14px; }
+}
+
+/* Sections ---------------------------------------------------------------- */
+
+.band { padding-bottom: 36px; }
+
+/* The rule sits inside the gutter so it lines up with the content edge. */
+.band::before,
+.site-footer::before {
+  content: "";
+  display: block;
+  border-top: 3px solid var(--rule);
+}
+
+.band::before { margin-bottom: 24px; }
+
+.band-head {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.band-title {
+  font: 700 clamp(1.6rem, 5.4vw, 2.4rem)/1.08 var(--sans);
+  letter-spacing: -0.03em;
+  color: var(--text);
+  text-wrap: balance;
+}
+
+.band-lede {
+  max-width: 60ch;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--text-3);
+  text-wrap: pretty;
+}
+
+@media (min-width: 820px) {
+  .band { padding-bottom: clamp(56px, 7vw, 88px); }
+  .band::before { margin-bottom: clamp(40px, 5vw, 64px); }
+
+  .band-head {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 16px 56px;
+    align-items: baseline;
+    margin-bottom: clamp(28px, 4vw, 44px);
+  }
+
+  .band-lede { font-size: 17px; line-height: 1.6; }
+}
+
+/* Engines -----------------------------------------------------------------
+   On a phone each engine is a card that lists the backends it has. From
+   900px the same markup becomes a grid: engines down, backends across, and
+   an empty bay shows the bare rail. */
+
+.mx-head { display: none; }
+
+.mx-rows { border-top: 3px solid var(--rule); border-bottom: 3px solid var(--rule); }
+
+.mx-row {
+  padding: 20px 0;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.mx-row:last-child { border-bottom: 0; }
+
+.mx-engine h3 {
+  font: 700 1.25rem/1.15 var(--sans);
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.mx-engine h3 code {
+  font: 600 1.1rem/1.2 var(--mono);
+  letter-spacing: -0.02em;
+}
+
+.mx-engine p,
+.mx-engine li {
+  margin-top: 6px;
+  max-width: 46ch;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.mx-bays {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mx-cell.is-empty { display: none; }
+
+.mx-cell,
+.plate {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--plate);
+  border: 1px solid var(--plate-line);
+  border-radius: var(--r-control);
+  color: var(--plate-text-2);
+}
+
+/* Which backend: shown on the card, read out everywhere. On the grid the
+   column says it, so it is kept for screen readers only. */
+.plate-bay {
+  font: 600 13.5px/1.3 var(--mono);
+  color: var(--crane);
+}
+
+.mx-cell .wordmark-block { display: none; }
+
+/* The block marks an image that exists: the same full stop as the wordmark. */
+.plate-file {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55em;
+  font: 600 14px/1.35 var(--mono);
+  color: var(--plate-text);
+  overflow-wrap: anywhere;
+}
+
+.plate-make {
+  font: 400 13px/1.45 var(--mono);
+  color: var(--plate-text-2);
+  overflow-wrap: anywhere;
+}
+
+.plate-make::before {
+  content: "$ ";
+  color: var(--plate-text-3);
+}
+
+.plate-scope {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--plate-text-3);
+}
+
+.plate-scope code { color: var(--plate-text-2); font-size: 12.5px; }
+
+.mx-open {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  margin-top: 12px;
+  padding: 0 14px;
+  border: 1.5px dashed var(--rule);
+  border-radius: var(--r-control);
+  font: 600 15px/1.2 var(--sans);
+}
+
+.mx-open:hover { background: var(--sunken); }
+
+.mx-foot {
+  display: grid;
+  gap: 24px;
+  margin-top: 24px;
+}
+
+.mx-note {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.targets {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+}
+
+.targets caption {
+  padding-bottom: 10px;
+  text-align: left;
+  font: 600 15px/1.4 var(--sans);
+  color: var(--text);
+}
+
+.targets th,
+.targets td {
+  padding: 9px 12px 9px 0;
+  border-top: 1px solid var(--line-strong);
+  text-align: left;
+  vertical-align: baseline;
+  font-weight: 400;
+}
+
+.targets th code { font: 600 14px/1.3 var(--mono); color: var(--text); }
+.targets td:nth-child(2) { color: var(--text-4); white-space: nowrap; }
+.targets td:last-child { padding-right: 0; color: var(--text-2); }
+
+@media (min-width: 900px) {
+  .matrix { --cols: minmax(170px, 0.7fr) repeat(3, minmax(0, 1fr)); }
+  .plate-file { font-size: 13px; }
+
+  .mx-head,
+  .mx-row {
+    display: grid;
+    grid-template-columns: var(--cols);
+    column-gap: 16px;
+  }
+
+  .mx-head {
+    align-items: end;
+    padding-bottom: 14px;
+  }
+
+  .mx-colhead {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .mx-colhead code {
+    font: 600 17px/1.1 var(--mono);
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  .mx-colhead span,
+  .mx-corner {
+    font: 400 13px/1.4 var(--sans);
+    color: var(--text-4);
+  }
+
+  .mx-row { align-items: stretch; padding: 16px 0; }
+  .mx-engine { padding-right: 8px; }
+  .mx-engine p { max-width: 30ch; }
+  .mx-bays { display: contents; }
+  .mx-cell { justify-content: center; padding: 12px; }
+  .mx-cell .wordmark-block { display: inline-block; }
+  .mx-cell[data-bay="rocm"] { grid-column: 2; }
+  .mx-cell[data-bay="vulkan"] { grid-column: 3; }
+  .mx-cell[data-bay="npu"] { grid-column: 4; }
+
+  .plate-bay {
+    position: absolute; width: 1px; height: 1px; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap;
+  }
+
+  .mx-cell { position: relative; }
+
+  /* The bare rail through an empty bay. */
+  .mx-cell.is-empty {
+    display: block;
+    align-self: center;
+    height: 9px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-top: 1.5px solid var(--rail);
+    border-bottom: 1.5px solid var(--rail);
+    border-radius: 0;
+    opacity: 0.55;
+  }
+
+  .mx-open {
+    grid-column: 2 / -1;
+    align-self: center;
+    margin-top: 0;
+  }
+
+  .mx-foot {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 24px 56px;
+    margin-top: 28px;
+  }
+}
+
+/* Bases, ways in, pull and build -------------------------------------------
+   One shape for all three: what it is on the left, the command or file on
+   the right. On a phone the right side drops under the left. */
+
+.bases,
+.ways { border-top: 3px solid var(--rule); border-bottom: 3px solid var(--rule); }
+
+.base-row,
+.way {
+  display: grid;
+  gap: 12px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.base-row:last-child,
+.way:last-child { border-bottom: 0; }
+
+/* The next section's rule closes a list that ends its section. */
+.ways:last-child { border-bottom: 0; }
+
+.base-row > *,
+.way > * { min-width: 0; }
+
+.base-row .plate { justify-content: center; }
+
+.aside-note {
+  margin-top: 20px;
+  max-width: 70ch;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.terminal {
+  background: var(--plate);
+  border: 1px solid var(--plate-line);
+  border-radius: var(--r-panel);
+  color: var(--plate-text-2);
+  overflow: hidden;
+}
+
+/* A block scrolls inside its own box and never widens the page. */
+.terminal pre {
+  margin: 0;
+  padding: 14px;
+  overflow-x: auto;
+  font: 400 13px/1.7 var(--mono);
+  scrollbar-color: var(--plate-text-3) transparent;
+  scrollbar-width: thin;
+}
+
+/* Pull commands wrap on a phone, so the tag is readable without scrolling. */
+.terminal-wrap pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.t-prompt { color: var(--plate-text-3); }
+.t-cmd { color: var(--plate-text); font-weight: 500; }
+.t-note { color: var(--plate-text-3); }
+.t-out { color: var(--crane); }
+
+@media (min-width: 900px) {
+  .base-row,
+  .way {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 16px 56px;
+    align-items: start;
+    padding: 24px 0;
+  }
+
+  .base-row { align-items: center; padding: 18px 0; }
+  .mx-engine p, .mx-engine li { max-width: 44ch; }
+  .matrix .mx-engine p { max-width: 30ch; }
+  .terminal pre { padding: 16px; font-size: 12.5px; }
+  .terminal-wrap pre { white-space: pre; overflow-wrap: normal; }
+}
+
+/* Lineage ----------------------------------------------------------------- */
+
+.lineage {
+  display: grid;
+  gap: 28px;
+  margin-top: 32px;
+}
+
+.lineage h3 {
+  font: 600 15px/1.4 var(--sans);
+  color: var(--text);
+}
+
+/* A track diagram: the trunk is the base, each branch is an image. */
+.track {
+  margin-top: 12px;
+  font: 400 13.5px/1.4 var(--mono);
+  color: var(--text-2);
+}
+
+.track ul {
+  margin-left: 7px;
+  padding-left: 22px;
+  border-left: 2px solid var(--rule);
+}
+
+.track li {
+  position: relative;
+  padding: 7px 0;
+}
+
+.track ul > li::before {
+  content: "";
+  position: absolute; left: -22px; top: 18px;
+  width: 16px;
+  border-top: 2px solid var(--rule);
+}
+
+.track ul > li:last-child::after {
+  content: "";
+  position: absolute; left: -24px; top: 20px; bottom: 0;
+  width: 2px;
+  background: var(--bg);
+}
+
+.track b { font-weight: 600; color: var(--text); }
+
+.track .root {
+  display: inline-block;
+  padding: 5px 9px;
+  background: var(--plate);
+  border: 1px solid var(--plate-line);
+  border-radius: var(--r-control);
+  color: var(--plate-text);
+  font-weight: 500;
+}
+
+.track li > .root { margin: -4px 0; }
+
+.track small {
+  display: block;
+  font: 400 13px/1.45 var(--sans);
+  color: var(--text-4);
+}
+
+.track li.is-open b {
+  padding: 3px 8px;
+  border: 1.5px dashed var(--rule);
+  border-radius: var(--r-control);
+  font-weight: 500;
+}
+
+.checks div {
+  padding: 10px 0;
+  border-top: 1px solid var(--line-strong);
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.checks dt { display: inline; }
+.checks dt code { font-weight: 600; }
+.checks dd { display: inline; color: var(--text-3); }
+
+@media (min-width: 900px) {
+  .lineage {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 40px;
+    margin-top: 40px;
+  }
+}
+
+/* Docs -------------------------------------------------------------------- */
+
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+  border-top: 3px solid var(--rule);
+}
+
+.shelf li { border-bottom: 1px solid var(--line-strong); }
+
+.shelf a {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  font: 600 1.05rem/1.3 var(--sans);
+  text-decoration-color: transparent;
+}
+
+.shelf a:hover { text-decoration-color: var(--brass); }
+
+@media (min-width: 900px) {
+  .shelf { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 40px; }
+}
+
+/* Footer ------------------------------------------------------------------ */
+
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 32px;
+  padding-bottom: 32px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-4);
+}
+
+.site-footer::before { flex: 0 0 100%; margin-bottom: 12px; }
+
+@media print {
+  .site-nav, .site-out, .skip-link { display: none; }
+  body { background: #fff; }
+}

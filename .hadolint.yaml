@@ -1,0 +1,12 @@
+failure-threshold: warning
+ignored:
+  # dnf packages follow the pinned FEDORA_VERSION release.
+  - DL3041
+  # cd inside one RUN chain is deliberate; WORKDIR would persist.
+  - DL3003
+  # podman's default OCI image format ignores SHELL; RUNs whose pipe status
+  # matters set -o pipefail themselves.
+  - DL4006
+  # Fedora's /bin/sh is bash; process substitution and pipefail are deliberate.
+  - SC3001
+  - SC3040

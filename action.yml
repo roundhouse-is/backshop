@@ -1,0 +1,83 @@
+name: 'Build backshop Recipe'
+description: 'Build an inference engine container image from an external backshop recipe (.mk) file'
+
+inputs:
+  recipe:
+    description: 'Path to the recipe .mk file (relative to the caller workspace or absolute)'
+    required: true
+  ref:
+    description: 'Optional git ref override (branch, tag, or commit SHA)'
+    required: false
+    default: ''
+  gpu-targets:
+    description: 'Optional semicolon-separated GPU targets override (e.g. gfx1151;gfx1201)'
+    required: false
+    default: ''
+  rocm-version:
+    description: 'Optional ROCm SDK version override'
+    required: false
+    default: ''
+  image-registry:
+    description: 'Target image registry prefix for the built image (e.g. ghcr.io/roundhouse-is)'
+    required: false
+    default: 'localhost'
+  base-registry:
+    description: 'Optional registry to pull prebuilt rocm-build/rocm-runtime bases from before falling back to rocm-fetch'
+    required: false
+    default: 'ghcr.io/roundhouse-is'
+  sbom:
+    description: 'Attach CycloneDX and SPDX SBOMs (true|false)'
+    required: false
+    default: 'false'
+  portable-tarball:
+    description: 'Extract portable tarball for ROCm llama.cpp recipes (true|false)'
+    required: false
+    default: 'false'
+  use-mnt-storage:
+    description: 'Point rootless podman graphroot at /mnt/containers/storage when /mnt exists (true|false)'
+    required: false
+    default: 'true'
+
+outputs:
+  image:
+    description: 'Full tag of the built container image'
+    value: ${{ steps.build.outputs.image }}
+  digest:
+    description: 'Image digest'
+    value: ${{ steps.build.outputs.digest }}
+  sbom-dir:
+    description: 'Directory containing generated SBOM JSON files'
+    value: ${{ steps.build.outputs.sbom-dir }}
+  dist-dir:
+    description: 'Directory containing generated portable tarballs'
+    value: ${{ steps.build.outputs.dist-dir }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Use /mnt for Podman Storage
+      if: inputs.use-mnt-storage == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ -d /mnt ] && [ ! -f ~/.config/containers/storage.conf ]; then
+          sudo mkdir -p /mnt/containers
+          sudo chown "$USER" /mnt/containers
+          mkdir -p ~/.config/containers
+          printf '[storage]\ndriver = "overlay"\ngraphroot = "/mnt/containers/storage"\n' > ~/.config/containers/storage.conf
+        fi
+
+    - name: Build Recipe
+      id: build
+      shell: bash
+      env:
+        ACTION_DIR: ${{ github.action_path }}
+        INPUT_RECIPE: ${{ inputs.recipe }}
+        INPUT_REF: ${{ inputs.ref }}
+        INPUT_GPU_TARGETS: ${{ inputs.gpu-targets }}
+        INPUT_ROCM_VERSION: ${{ inputs.rocm-version }}
+        INPUT_IMAGE_REGISTRY: ${{ inputs.image-registry }}
+        INPUT_BASE_REGISTRY: ${{ inputs.base-registry }}
+        INPUT_SBOM: ${{ inputs.sbom }}
+        INPUT_PORTABLE_TARBALL: ${{ inputs.portable-tarball }}
+      run: exec "$ACTION_DIR/scripts/ci-recipe.sh"

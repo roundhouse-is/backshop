@@ -1,0 +1,318 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# vLLM-ROCm and PyTorch-ROCm (de-vendored on the shared TheRock SDK base).
+# Targets: sdk / wheel-src / wheel-none / venv-build / closure / runtime / pytorch / vllm.
+# Build through `make vllm` or `make pytorch`: every pin comes from versions/amd.mk as a build arg,
+# and the build context is this directory, holding torch-stack.sh and
+# vllm-check.py.
+# Reference: AGENTS.md §3.6-§3.9; docs/adr/0004-vllm-devendor-pipeline.md.
+# ---------------------------------------------------------------------------
+
+ARG FEDORA_VERSION
+ARG BUILD_IMAGE
+ARG RUNTIME_IMAGE
+ARG ROCM_PATH=/opt/rocm
+ARG PYVER
+
+# Torch stack pins, consumed by torch-stack.sh (AGENTS.md §3.12).
+ARG TORCH_INDEX=
+ARG TORCH_VERSION=
+ARG TORCHVISION_VERSION=
+ARG TORCHAUDIO_VERSION=
+ARG TORCH_DEVICE_EXTRAS=
+ARG FLASH_ATTN_WHL=
+ARG AITER_WHL=
+ARG VLLM_WHL=
+
+ARG WITH_VLLM=1
+ARG VENV=/opt/vllm-venv
+
+# From-source vLLM build (VLLM_REF, forks, and the 0.26 lane). A patch from
+# this directory's patches/ is applied after the checkout when named.
+ARG VLLM_SRC_REF=
+ARG VLLM_SRC_REPO=vllm-project/vllm
+ARG VLLM_SRC_PATCH=
+ARG VLLM_WHEEL_STAGE=wheel-none
+
+FROM ${BUILD_IMAGE} AS sdk
+
+# From-source vLLM wheel against the de-vendored torch (no device wheels
+# needed to compile).
+FROM ${BUILD_IMAGE} AS wheel-src
+ARG PYVER TORCH_INDEX TORCH_VERSION TORCHVISION_VERSION TORCHAUDIO_VERSION
+ARG VLLM_SRC_REF VLLM_SRC_REPO VLLM_SRC_PATCH ROCM_PATH GPU_TARGETS
+ENV ROCM_PATH=${ROCM_PATH} HIP_PATH=${ROCM_PATH} \
+    LD_LIBRARY_PATH=${ROCM_PATH}/lib:${ROCM_PATH}/lib/llvm/lib:${ROCM_PATH}/lib/rocm_sysdeps/lib:${ROCM_PATH}/lib/host-math/lib \
+    PKG_CONFIG_PATH=${ROCM_PATH}/lib/rocm_sysdeps/lib/pkgconfig:${ROCM_PATH}/lib/pkgconfig
+RUN --mount=type=cache,target=/var/cache/dnf,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        python${PYVER} python${PYVER}-devel gcc gcc-c++ \
+        cargo rust mold openssl-devel perl-core git patch ca-certificates \
+    && python${PYVER} -m ensurepip \
+    && python${PYVER} -m pip install --no-cache-dir uv \
+    && microdnf clean all
+ENV VIRTUAL_ENV=/opt/build-venv \
+    PATH=/opt/build-venv/bin:/usr/local/bin:/root/.local/bin:${ROCM_PATH}/bin:/usr/bin \
+    UV_LINK_MODE=copy
+COPY torch-stack.sh /usr/local/bin/
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    set -eu; \
+    uv venv --python /usr/bin/python${PYVER} --relocatable /opt/build-venv; \
+    sh /usr/local/bin/torch-stack.sh; \
+    uv pip install typing_extensions sympy networkx jinja2 filelock fsspec numpy \
+        mpmath markupsafe packaging regex \
+        "cmake<4" ninja "setuptools>=77,<80" setuptools-scm setuptools-rust wheel pybind11 Cython
+COPY patches /patches
+
+# CACHEBUST is the ref's current commit (set by the Makefile).
+ARG CACHEBUST=0
+RUN --mount=type=cache,target=/ccache,sharing=locked \
+    set -eu; mkdir -p /wheels /src; cd /src; \
+    repo="${VLLM_SRC_REPO}"; \
+    case "${repo}" in \
+      http://*|https://*|git@*|/*) ;; \
+      *) repo="https://github.com/${repo}.git" ;; \
+    esac; \
+    git clone "${repo}" vllm; \
+    cd vllm; \
+    if [ -n "${VLLM_SRC_REF}" ]; then \
+      case "${VLLM_SRC_REF}" in -*) echo "VLLM_SRC_REF must not start with -" >&2; exit 2 ;; esac; \
+      git fetch --tags --end-of-options origin "${VLLM_SRC_REF}" 2>/dev/null && git checkout --detach FETCH_HEAD || git checkout --end-of-options "${VLLM_SRC_REF}"; \
+    fi; \
+    git rev-parse HEAD > /wheels/VLLM_SHA && cat /wheels/VLLM_SHA; \
+    if [ -n "${VLLM_SRC_PATCH}" ]; then \
+      git apply --verbose "/patches/${VLLM_SRC_PATCH}"; \
+      printf '%s\n' "${VLLM_SRC_PATCH}" > /wheels/VLLM_PATCH; \
+    fi; \
+    jobs="$(nproc)"; \
+    export VLLM_TARGET_DEVICE=rocm PYTORCH_ROCM_ARCH="${GPU_TARGETS}" \
+           MAX_JOBS="$jobs" CMAKE_BUILD_PARALLEL_LEVEL="$jobs" \
+           CCACHE_DIR=/ccache CCACHE_MAXSIZE=20G LDFLAGS="-fuse-ld=mold"; \
+    python setup.py bdist_wheel --dist-dir=/wheels; \
+    echo "== built vLLM wheel =="; ls -lh /wheels/vllm-*.whl; \
+    python -m zipfile -l /wheels/vllm-*.whl | awk '/\.abi3\.so/{print $1}'
+
+FROM registry.fedoraproject.org/fedora-minimal:${FEDORA_VERSION} AS wheel-none
+RUN mkdir -p /wheels
+
+FROM ${VLLM_WHEEL_STAGE} AS wheel
+
+# Build a relocatable venv with the de-vendored wheels (AGENTS.md §3.6).
+FROM registry.fedoraproject.org/fedora-minimal:${FEDORA_VERSION} AS venv-build
+ARG PYVER TORCH_INDEX TORCH_VERSION TORCHVISION_VERSION TORCHAUDIO_VERSION TORCH_DEVICE_EXTRAS
+ARG FLASH_ATTN_WHL AITER_WHL VLLM_WHL
+ARG VENV WITH_VLLM GPU_TARGETS
+
+COPY --from=wheel /wheels /wheels
+
+RUN --mount=type=cache,target=/var/cache/dnf,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        python${PYVER} \
+        ca-certificates \
+    && python${PYVER} -m ensurepip \
+    && python${PYVER} -m pip install --no-cache-dir uv \
+    && microdnf clean all
+
+RUN uv venv --python /usr/bin/python${PYVER} --relocatable ${VENV}
+ENV VIRTUAL_ENV=${VENV} \
+    PATH=${VENV}/bin:${PATH} \
+    UV_LINK_MODE=copy
+COPY torch-stack.sh /usr/local/bin/
+
+# Primary wheels --no-deps (AGENTS.md §3.6). A from-source wheel in /wheels
+# wins over VLLM_WHL; the choice is recorded for the reassert step.
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    set -eu; \
+    sh /usr/local/bin/torch-stack.sh; \
+    if [ "${WITH_VLLM}" = "1" ]; then \
+      VLLM_PKG="$(ls /wheels/vllm-*.whl 2>/dev/null || echo "${VLLM_WHL}")"; \
+      [ -n "${VLLM_PKG}" ] || { echo "no vLLM package: set VLLM_WHL or build from source (VLLM_REF)" >&2; exit 1; }; \
+      echo "${VLLM_PKG}" > /tmp/vllm-pkg; echo "vllm package: ${VLLM_PKG}"; \
+      uv pip install --no-deps "${FLASH_ATTN_WHL}" "${VLLM_PKG}" ${AITER_WHL:+"${AITER_WHL}"}; \
+    else echo "WITH_VLLM=0: de-vendored torch layer only (go/no-go image)"; fi
+
+# Requirements of the installed wheels, minus the ROCm-vendored packages
+# (SKIP) and optional integrations that pull CUDA or other stacks (VENDOR).
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    uv pip install --no-deps packaging \
+ && python - <<'PY' > /tmp/backfill.txt
+import importlib.metadata as md
+from packaging.requirements import Requirement
+SKIP = {"torch","torchvision","torchaudio","flash-attn","flash_attn",
+        "amd-aiter","amd_aiter",
+        "rocm","triton","pytorch-triton-rocm","xformers","rocm-bootstrap"}
+VENDOR = {"amd-quark","tilelang","apache-tvm-ffi","conch-triton-kernels",
+          "runai-model-streamer","smg-grpc-servicer","instanttensor","zentorch",
+          "helion","nvidia-deepstream-videodecode-cu13","tensorizer","fastsafetensors"}
+def norm(n): return n.lower().replace("_","-")
+seen, out = set(), []
+for pkg in ("torch","torchvision","torchaudio","flash-attn","vllm"):
+    try: reqs = md.requires(pkg) or []
+    except md.PackageNotFoundError: continue
+    for raw in reqs:
+        r = Requirement(raw)
+        if r.marker and not r.marker.evaluate({"extra": ""}): continue
+        k = norm(r.name)
+        if k in SKIP or k in VENDOR or k in seen: continue
+        seen.add(k); out.append(str(r))
+print("\n".join(out))
+PY
+
+# Resolve the backfill without the installed ROCm torch: its rocm[libraries]
+# and local triton pins are not on PyPI, and resolving around them pulls
+# ancient releases (datasets 1.2.1, tqdm 4.49). torch is overridden to its
+# public version so packages still see the right torch; the torch, CUDA and
+# ROCm wheels are dropped from the result and the rest installed --no-deps.
+# Then reassert the ROCm wheels (AGENTS.md §3.6 item 5).
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    set -eu; \
+    echo "torch==${TORCH_VERSION%%+*}" > /tmp/torch-override.txt; \
+    uv pip compile --no-header --no-annotate --override /tmp/torch-override.txt /tmp/backfill.txt \
+      | grep -viE '^(torch|torchvision|torchaudio|triton|pytorch-triton-rocm|nvidia-|cuda-|rocm)' > /tmp/backfill.lock; \
+    uv pip install --no-deps -r /tmp/backfill.lock; \
+    echo "== reassert de-vendored ROCm wheels (undo the resolver's PyPI torch swap) =="; \
+    sh /usr/local/bin/torch-stack.sh --reinstall; \
+    if [ "${WITH_VLLM}" = "1" ]; then \
+      uv pip install --no-deps --reinstall "${FLASH_ATTN_WHL}" "$(cat /tmp/vllm-pkg)" ${AITER_WHL:+"${AITER_WHL}"}; \
+    fi; \
+    uv pip freeze > ${VENV}/SBOM-pip.txt; \
+    echo "== assert de-vendored ROCm torch survived the backfill =="; \
+    grep -iE '^torch[ @=].*rocm' ${VENV}/SBOM-pip.txt \
+      || { echo "FATAL: torch is not a +rocm build after backfill"; grep -i '^torch' ${VENV}/SBOM-pip.txt; exit 1; }; \
+    echo "== venv site-packages has NO _rocm_sdk_core? =="; \
+    test ! -d ${VENV}/lib/python${PYVER}/site-packages/_rocm_sdk_core; \
+    echo "CONFIRMED: no _rocm_sdk_core in venv (de-vendored); torch is a +rocm build"
+
+# Post-install footprint pruning (docs/guides/footprint-pruning.md).
+# Pruning runs in venv-build before ELF closure so no pruned .so is ever backfilled.
+RUN set -eu; \
+    # 1. Purge transitive CUDA/NVIDIA pip packages (~3.2 GB)
+    ${VENV}/bin/python -c 'import importlib.metadata as md; \
+      [print(d.metadata["Name"]) for d in md.distributions() \
+        if any(d.metadata["Name"].lower().startswith(p) for p in ("nvidia", "cuda"))]' \
+      | xargs -r uv pip uninstall; \
+    # 2. Prune aiter flydsl build cache (~2.3 GB)
+    rm -rf ${VENV}/lib*/python*/site-packages/aiter/jit/flydsl_cache; \
+    # 3. Prune CDNA-only aiter kernels on RDNA builds (~2.1 GB; VLLM_ROCM_USE_AITER=0)
+    case "${GPU_TARGETS}" in \
+      *gfx908*|*gfx90a*|*gfx942*|*gfx950*) ;; \
+      *) rm -rf ${VENV}/lib*/python*/site-packages/aiter/jit/*.so* \
+                ${VENV}/lib*/python*/site-packages/aiter_meta* ;; \
+    esac; \
+    # 4. Remove Triton NVIDIA backend and deregister entry point (~369 MB)
+    rm -rf ${VENV}/lib*/python*/site-packages/triton/backends/nvidia; \
+    sed -i '/nvidia = triton.backends.nvidia/d' ${VENV}/lib*/python*/site-packages/triton-*.dist-info/entry_points.txt 2>/dev/null || true; \
+    # 5. Remove PyTorch test suites and headers (~220 MB); torch_shm_manager is
+    #    load-bearing for multiprocessing IPC (footprint-pruning.md §4.1)
+    rm -rf ${VENV}/lib*/python*/site-packages/torch/test \
+           ${VENV}/lib*/python*/site-packages/torch/include; \
+    find ${VENV}/lib*/python*/site-packages/torch/bin -type f ! -name torch_shm_manager -delete
+
+# Resolve the ELF-NEEDED ROCm closure for the venv (AGENTS.md §3.6 item 2).
+FROM sdk AS closure
+ARG ROCM_PATH VENV GPU_TARGETS WITH_VLLM PYVER
+COPY --from=venv-build ${VENV} ${VENV}
+RUN --mount=type=cache,target=/var/cache/dnf,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs binutils findutils python${PYVER} \
+    && microdnf clean all
+
+# Every native extension of vLLM, flash-attn and aiter must load against this
+# torch on this SDK and carry device code for GPU_TARGETS; `make vllm` builds
+# this stage first to decide between the prebuilt wheel and a source build.
+COPY vllm-check.py /usr/local/bin/
+RUN if [ "${WITH_VLLM}" = "1" ]; then \
+      site="$(${VENV}/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["platlib"])')"; \
+      set --; for p in vllm flash_attn aiter; do [ -d "$site/$p" ] && set -- "$@" "$site/$p"; done; \
+      LD_LIBRARY_PATH=${ROCM_PATH}/lib:${ROCM_PATH}/lib/llvm/lib:${ROCM_PATH}/lib/rocm_sysdeps/lib:${ROCM_PATH}/lib/host-math/lib \
+        ${VENV}/bin/python /usr/local/bin/vllm-check.py --targets "${GPU_TARGETS}" \
+          --bundler ${ROCM_PATH}/lib/llvm/bin/clang-offload-bundler "$@"; \
+    fi
+
+# Recursive ELF-NEEDED BFS.
+COPY rocm-elf-closure.sh /usr/local/bin/
+RUN /usr/local/bin/rocm-elf-closure.sh "${VENV}" "${ROCM_PATH}" /extra/lib
+
+# kpack device code for the torch stack's ROCm libraries (fft, rand, rccl,
+# ...); the SDK is already scoped to GPU_TARGETS.
+RUN mkdir -p /extra/kpack \
+    && if [ -d "${ROCM_PATH}/.kpack" ]; then cp -a "${ROCM_PATH}/.kpack/." /extra/kpack/; fi
+
+# Inject amdsmi bindings and sitecustomize pre-init (AGENTS.md §3.6 item 4).
+RUN set -eu; \
+    for SITE in $(ls -d ${VENV}/lib/python*/site-packages ${VENV}/lib64/python*/site-packages 2>/dev/null); do \
+      cp -a "${ROCM_PATH}/share/amd_smi/amdsmi" "$SITE/" 2>/dev/null || true; \
+      printf '%s\n' \
+        'try:' \
+        '    import os' \
+        '    if os.path.exists("/dev/kfd"):' \
+        '        import amdsmi; amdsmi.amdsmi_init()' \
+        'except Exception:' \
+        '    pass' > "$SITE/sitecustomize.py"; \
+    done; \
+    echo "amdsmi bindings + sitecustomize pre-init injected into venv site dirs"; \
+    SDKLIB="${ROCM_PATH}/lib"; \
+    cp -a "$SDKLIB"/libamd_smi.so* /extra/lib/ 2>/dev/null || true; \
+    for n in $(readelf -d "$SDKLIB/libamd_smi.so" 2>/dev/null | awk -F'[][]' '/NEEDED/{print $2}'); do \
+      [ -e "/extra/lib/$n" ] && continue; \
+      f="$(find "$SDKLIB" -name "$n" 2>/dev/null | head -1)"; \
+      [ -n "$f" ] && cp -an "$(readlink -f "$f")" "/extra/lib/$n" 2>/dev/null || true; \
+    done; \
+    ls -l /extra/lib/libamd_smi.so* 2>/dev/null; echo "libamd_smi backfilled for amdsmi"
+
+FROM ${RUNTIME_IMAGE} AS runtime
+ARG VENV ROCM_PATH PYVER
+
+# Runtime dependencies for Triton JIT compilation (AGENTS.md §3.9).
+RUN --mount=type=cache,target=/var/cache/dnf,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        python${PYVER} \
+        python${PYVER}-devel \
+        gcc \
+        libgomp \
+    && microdnf clean all \
+    && rm -rf /usr/share/locale/* /usr/share/doc /usr/share/man /usr/share/info
+
+COPY --from=closure /extra/lib ${ROCM_PATH}/lib
+COPY --from=closure /extra/kpack ${ROCM_PATH}/.kpack
+COPY --from=closure ${VENV} ${VENV}
+RUN { echo "${ROCM_PATH}/lib"; echo "${ROCM_PATH}/lib/llvm/lib"; \
+      echo "${ROCM_PATH}/lib/rocm_sysdeps/lib"; echo "${ROCM_PATH}/lib/host-math/lib"; } \
+      > /etc/ld.so.conf.d/rocm-therock.conf \
+    && ldconfig \
+    && { test -d "${ROCM_PATH}/lib/hipblaslt/library" \
+         && [ -n "$(ls -A "${ROCM_PATH}/lib/hipblaslt/library")" ] \
+         || { echo "${ROCM_PATH}/lib/hipblaslt/library missing in runtime base: rebuild 'make bases'" >&2; exit 1; }; }
+
+# torch, torchvision and torchaudio must be ABI-matched: wheel metadata does
+# not pin torch, so a mismatched set only fails when torchvision loads its ops.
+RUN LD_LIBRARY_PATH=${ROCM_PATH}/lib:${ROCM_PATH}/lib/llvm/lib:${ROCM_PATH}/lib/rocm_sysdeps/lib \
+    ${VENV}/bin/python -c "import torch, torchvision, torchaudio; torch.ops.torchvision.nms; print('torch stack', torch.__version__, torchvision.__version__, torchaudio.__version__)"
+
+# Shared PyTorch + ROCm runtime environment (AGENTS.md §3.6).
+ENV VIRTUAL_ENV=${VENV} \
+    PATH=${VENV}/bin:${ROCM_PATH}/bin:/usr/bin \
+    ROCM_PATH=${ROCM_PATH} \
+    HIP_PATH=${ROCM_PATH} \
+    LD_LIBRARY_PATH=${ROCM_PATH}/lib:${ROCM_PATH}/lib/llvm/lib:${ROCM_PATH}/lib/rocm_sysdeps/lib:${ROCM_PATH}/lib/host-math/lib \
+    TORCH_BLAS_PREFER_HIPBLASLT=1 \
+    PYTORCH_HIP_ALLOC_CONF=expandable_segments:True
+
+FROM runtime AS pytorch
+RUN printf '%s\n' '#!/bin/sh' \
+      'case "${1:-}" in ""|-*) exec python "$@" ;; *) exec "$@" ;; esac' \
+      > /usr/local/bin/entrypoint && chmod +x /usr/local/bin/entrypoint
+ENTRYPOINT ["/usr/local/bin/entrypoint"]
+CMD ["--help"]
+LABEL org.opencontainers.image.title="pytorch" \
+      org.opencontainers.image.description="pytorch on the shared ROCm SDK base (de-vendored torch stack)"
+
+FROM runtime AS vllm
+# vLLM runtime knobs (AGENTS.md §3.8).
+ENV VLLM_ROCM_USE_AITER=0 \
+    FLASH_ATTENTION_TRITON_AMD_ENABLE=TRUE \
+    VLLM_ROCM_USE_SKINNY_GEMM=0
+EXPOSE 8000
+ENTRYPOINT ["vllm", "serve"]
+CMD ["--help"]
+LABEL org.opencontainers.image.title="vllm" \
+      org.opencontainers.image.description="vllm on the shared ROCm SDK base (de-vendored torch stack)"

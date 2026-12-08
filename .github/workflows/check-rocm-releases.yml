@@ -1,0 +1,51 @@
+name: Monitor AMD ROCm SDK Releases
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  check-rocm-update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check Latest ROCm SDK Version
+        id: check_sdk
+        run: |
+          python3 .github/scripts/check_rocm_releases.py \
+            --family "$(make -s print-FAMILY)" \
+            --current "$(make -s print-GO_FORWARD_VER)"
+
+      - name: Skip Versions Already Released
+        id: dedupe
+        if: steps.check_sdk.outputs.update_available == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.check_sdk.outputs.latest_version }}
+        run: |
+          if gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -q -- "-rocm${LATEST}-"; then
+            echo "release for ROCm ${LATEST} already exists"
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "dispatch=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # vLLM is pinned to torch wheels for one ROCm nightly (versions/amd.mk), so
+      # a new SDK alone rebuilds only the engines that consume the SDK directly.
+      - name: Trigger Automated Build Workflow
+        if: steps.dedupe.outputs.dispatch == 'true'
+        uses: peter-evans/repository-dispatch@v3
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          event-type: build-container-release
+          client-payload: '{"rocm_version": "${{ steps.check_sdk.outputs.latest_version }}", "engine": "llamacpp lucebox", "source_ref": "master"}'

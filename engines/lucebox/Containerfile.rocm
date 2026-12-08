@@ -1,0 +1,106 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# Lucebox dflash_server (HIP, multi-arch RDNA on TheRock SDK base).
+#   build stage FROM rocm-build: compiles static dflash_common + dflash_server
+#   serve stage FROM rocm-runtime: production dflash_server + shared libs
+# Build through `make lucebox`; engines/lucebox/lucebox.mk supplies the repo,
+# ref, BSA switch and patch script.
+#
+# Built from source to support gfx1201 (R9700), omitted in upstream images.
+# Reference: AGENTS.md §5; docs/adr/0005-lucebox-from-source-patches.md.
+# ---------------------------------------------------------------------------
+
+ARG BUILD_IMAGE
+ARG RUNTIME_IMAGE
+ARG ROCM_PATH=/opt/rocm
+
+FROM ${BUILD_IMAGE} AS build
+ARG ROCM_PATH
+
+# Clone without submodules (Block-Sparse-Attention CUDA/CUTLASS submodules not needed for HIP).
+ARG LUCEBOX_REPO
+RUN repo="${LUCEBOX_REPO}"; \
+    case "${repo}" in \
+      http://*|https://*|git@*|/*) ;; \
+      *) repo="https://github.com/${repo}.git" ;; \
+    esac; \
+    git clone "${repo}" /src/lucebox
+
+ARG LUCEBOX_REF
+ARG GPU_TARGETS
+ARG ENABLE_BSA=OFF
+ENV GPU_TARGETS=${GPU_TARGETS}
+WORKDIR /src/lucebox
+# CACHEBUST is the ref's current commit (set by the Makefile).
+ARG CACHEBUST=0
+RUN case "${LUCEBOX_REF}" in -*) echo "LUCEBOX_REF must not start with -" >&2; exit 2 ;; esac; \
+    git fetch --tags --end-of-options origin "${LUCEBOX_REF}" 2>/dev/null && git checkout --detach FETCH_HEAD \
+    || git checkout --end-of-options "${LUCEBOX_REF}"
+RUN git rev-parse HEAD > /src/LUCEBOX_SHA && cat /src/LUCEBOX_SHA
+
+RUN test -f server/deps/llama.cpp/ggml/CMakeLists.txt \
+    || (echo "ERROR: vendored ggml sources missing at server/deps/llama.cpp/ggml - restore from checkout." >&2 \
+        && exit 1)
+
+# Source patches come from the engine's patch script (AGENTS.md section 5, blocker 1).
+ARG PATCH_SCRIPT
+COPY ${PATCH_SCRIPT} /tmp/lucebox.patch.sh
+RUN sh /tmp/lucebox.patch.sh
+
+# Build dflash_server with -fPIC on TheRock SDK (AGENTS.md section 5, blocker 2).
+RUN --mount=type=cache,target=/ccache,sharing=locked \
+    set -o pipefail; \
+    cmake -S server -B server/build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_HIP_COMPILER="${ROCM_PATH}/bin/amdclang++" \
+      -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+      -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+      -DDFLASH27B_GPU_BACKEND=hip \
+      -DDFLASH27B_HIP_ARCHITECTURES="${GPU_TARGETS}" \
+      -DDFLASH27B_HIP_SM80_EQUIV=ON \
+      -DDFLASH27B_FA_ALL_QUANTS=OFF \
+      -DDFLASH27B_ENABLE_BSA=${ENABLE_BSA} \
+      -DGGML_NATIVE=OFF \
+      -DROCM_PATH="${ROCM_PATH}" \
+      -DCMAKE_HIP_COMPILER_LAUNCHER=ccache \
+      -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+      2>&1 | tee /src/cmake-configure.log \
+    && cmake --build server/build --config Release -j"$(nproc)" --target dflash_server \
+    && ccache --show-stats
+
+RUN if [ "${ENABLE_BSA}" = "ON" ]; then \
+      if grep -qi "disabling BSA\|BSA on HIP is backed by the rocWMMA sparse-FA kernel (Phase 2)" /src/cmake-configure.log; then \
+        echo "ERROR: ENABLE_BSA=ON was requested but CMake logged a BSA-disable warning:" >&2; \
+        grep -i "BSA" /src/cmake-configure.log >&2; \
+        exit 1; \
+      fi; \
+      nm -D server/build/dflash_server 2>/dev/null | grep -q launch_bsa_sparse_flash_forward_bf16 \
+        || nm server/build/dflash_server 2>/dev/null | grep -q launch_bsa_sparse_flash_forward_bf16 \
+        || (echo "ERROR: ENABLE_BSA=ON but launch_bsa_sparse_flash_forward_bf16 not found in dflash_server - BSA did not link in." >&2 && exit 1); \
+      echo "BSA verification: launch_bsa_sparse_flash_forward_bf16 present in dflash_server."; \
+    else \
+      echo "BSA verification skipped (ENABLE_BSA=${ENABLE_BSA})."; \
+    fi
+RUN echo "${ENABLE_BSA}" > /src/LUCEBOX_ENABLE_BSA
+
+# Prune build tree to binary + required ggml shared libs.
+RUN cd server/build \
+    && find . -mindepth 1 -maxdepth 1 ! -name dflash_server ! -name deps -exec rm -rf {} + \
+    && find deps -mindepth 1 -type f ! -name 'lib*.so*' -delete \
+    && find deps -depth -type d -empty -delete
+
+FROM ${RUNTIME_IMAGE} AS serve
+
+COPY --from=build /src/lucebox/server/build /opt/lucebox/server/build
+COPY --from=build /src/LUCEBOX_SHA /etc/lucebox-build-sha
+COPY --from=build /src/LUCEBOX_ENABLE_BSA /etc/lucebox-enable-bsa
+
+RUN ldconfig && test -x /opt/lucebox/server/build/dflash_server
+
+EXPOSE 8080
+ENTRYPOINT ["/opt/lucebox/server/build/dflash_server"]
+CMD ["--help"]
+ARG ENABLE_BSA=OFF
+LABEL org.opencontainers.image.title="lucebox" \
+      org.opencontainers.image.description="Lucebox dflash_server (HIP, TheRock SDK base): built from source for RDNA, including gfx1201" \
+      com.lucebox.enable-bsa="${ENABLE_BSA}"

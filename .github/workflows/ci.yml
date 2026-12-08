@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          cache: false
+
+      - name: Install okf CLI
+        run: go install github.com/okfcli/okf/cmd/okf@latest
+
+      - name: Run Make Matrix & OKF Validation
+        run: |
+          export PATH="$HOME/go/bin:$PATH"
+          tests/make-matrix.sh
+          okf validate docs/
+
+  test-action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Create Test Vulkan Recipe
+        run: |
+          mkdir -p .ci-test
+          cat > .ci-test/llamacpp-vulkan.mk <<'MK'
+          # Description: CI smoke test for external Vulkan llama.cpp recipe
+          RECIPE_LINEAGE := llamacpp
+          RECIPE_BACKEND := vulkan
+          RECIPE_REPO    := ggml-org/llama.cpp
+          RECIPE_REF     ?= master
+          MK
+
+      - name: Run Composite Action
+        id: build
+        uses: ./
+        with:
+          recipe: .ci-test/llamacpp-vulkan.mk
+          base-registry: ''
+
+      - name: Verify Action Outputs
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          test -n "$IMAGE"
+          test -n "$DIGEST"
+          podman image exists "$IMAGE"
+          podman run --rm "$IMAGE" --version

@@ -1,0 +1,12 @@
+{
+  "name": "backshop",
+  "version": "1.0.0",
+  "description": "The backshop house style over the paper defaults: Roundhouse neutrals, IBM Plex, steel code plates and crane yellow, matching the landing page in site/.",
+  "assets": {
+    "tokens.css": { "mode": "replace" },
+    "fonts.css": { "mode": "replace" },
+    "fonts/": { "mode": "replace" },
+    "brand-mark.svg": { "mode": "replace" },
+    "favicon.svg": { "mode": "replace" }
+  }
+}

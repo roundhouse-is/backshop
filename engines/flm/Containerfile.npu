@@ -1,0 +1,189 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# FastFlowLM on the AMD XDNA2 NPU, on Fedora. No GPU, no ROCm, no kernel driver.
+# Targets: copr-key / copr / serve (hrx runtime, default) and
+#          copr-xrt / serve-xrt (xrt runtime). Build through `make flm`
+# (`FLM_RUNTIME=hrx|xrt`) or `make flm/xrt`, which passes the digest-pinned
+# bases, RPM versions and Copr key fingerprint from versions/amd.mk.
+# Design rationale: AGENTS.md §7; docs/adr/0007-fastflowlm-npu-image.md.
+# ---------------------------------------------------------------------------
+
+ARG BUILD_IMAGE
+ARG RUNTIME_IMAGE
+
+# Fetch the Copr project key once, verify its fingerprint against COPR_KEY_FPR,
+# and import it into a private keyring before downloading any RPM. rpm 6
+# verifies digests only by default, so downstream signature checks force the
+# signature level. The image is x86_64 only (the XDNA2 NPU is x86_64).
+FROM ${BUILD_IMAGE} AS copr-key
+ARG COPR_URL
+ARG COPR_KEY_URL
+ARG COPR_KEY_FPR
+RUN test -n "${COPR_URL}" && test -n "${COPR_KEY_URL}" && test -n "${COPR_KEY_FPR}" \
+    || { echo "COPR_URL, COPR_KEY_URL and COPR_KEY_FPR are required: build via 'make flm'" >&2; exit 1; }
+RUN printf '%s' "${COPR_KEY_FPR}" | grep -qxE '[0-9A-F]{40}' \
+    || { echo "COPR_KEY_FPR=${COPR_KEY_FPR} is not a 40-digit upper-case fingerprint" >&2; exit 1; }
+RUN mkdir /keyring /rpms \
+    && curl -fsSL -o /rpms/copr-key.gpg "${COPR_KEY_URL}" \
+    && rpmkeys --dbpath /keyring --import /rpms/copr-key.gpg
+RUN rpmkeys --dbpath /keyring --list | tee /tmp/keys \
+    && [ "$(wc -l < /tmp/keys)" -eq 1 ] \
+    && [ "$(cut -d' ' -f1 /tmp/keys | tr 'a-f' 'A-F')" = "${COPR_KEY_FPR}" ] \
+    || { echo "the key at ${COPR_KEY_URL} is not the pinned ${COPR_KEY_FPR}" >&2; exit 1; }
+
+FROM copr-key AS copr
+ARG COPR_URL
+ARG COPR_KEY_FPR
+ARG FLM_VERSION
+ARG HRX_VERSION
+RUN test -n "${FLM_VERSION}" && test -n "${HRX_VERSION}" \
+    || { echo "FLM_VERSION and HRX_VERSION are required: build via 'make flm'" >&2; exit 1; }
+RUN for v in "${FLM_VERSION}" "${HRX_VERSION}"; do \
+      printf '%s' "${v}" | grep -qxE '[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+' \
+        || { echo "${v} is not <version>-<release>.fc<N>" >&2; exit 1; }; \
+      case "${v}" in *".fc$(rpm -E %fedora)") ;; \
+        *) echo "${v} is not an fc$(rpm -E %fedora) build" >&2; exit 1 ;; \
+      esac; \
+    done
+RUN cd /rpms \
+    && for p in "fastflowlm-${FLM_VERSION}" "fastflowlm-hrx-${FLM_VERSION}" "hrx-${HRX_VERSION}"; do \
+         initial=$(printf '%s' "${p}" | cut -c1); \
+         curl -fsSLO "${COPR_URL}/fedora-$(rpm -E %fedora)-x86_64/Packages/${initial}/${p}.x86_64.rpm" || exit 1; \
+       done
+RUN n=0; \
+    for f in /rpms/*.rpm; do \
+      n=$((n + 1)); \
+      out=$(rpmkeys --dbpath /keyring -Kv --define '_pkgverify_level all' "${f}") \
+        || { printf '%s\n' "${out}" >&2; echo "${f}: signature check failed" >&2; exit 1; }; \
+      printf '%s\n' "${out}"; \
+      printf '%s\n' "${out}" | grep -qiE "signature, key fingerprint: ${COPR_KEY_FPR}: OK" \
+        || { echo "${f}: not signed by key ${COPR_KEY_FPR}" >&2; exit 1; }; \
+    done; \
+    [ "${n}" -eq 3 ] || { echo "expected 3 RPMs, found ${n}" >&2; exit 1; }
+
+# Default lightweight runtime: hrx talks to amdxdna directly with no XRT installed.
+FROM ${RUNTIME_IMAGE} AS serve
+ARG FLM_VERSION
+ARG HRX_VERSION
+ARG COPR_KEY_FPR
+RUN --mount=type=bind,from=copr,source=/rpms,target=/rpms \
+    --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs /rpms/*.rpm \
+    && test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' fastflowlm)" = "${FLM_VERSION}" \
+    && test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' fastflowlm-hrx)" = "${FLM_VERSION}" \
+    && test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' hrx)" = "${HRX_VERSION}" \
+    && ! rpm -q fastflowlm-xrt >/dev/null 2>&1 \
+    && ! rpm -q xrt-base >/dev/null 2>&1 \
+    && test -x /usr/bin/flm-hrx \
+    && test "$(readlink -f /usr/bin/flm)" = /usr/bin/flm-hrx
+RUN for p in fastflowlm fastflowlm-hrx hrx; do \
+      sig=$(rpm -q --qf '%{RSAHEADER:pgpsig}' "${p}"); \
+      case "${sig}" in *"Key ID $(printf '%s' "${COPR_KEY_FPR}" | tail -c 16 | tr 'A-F' 'a-f')") ;; \
+        *) echo "${p}: unexpected signature '${sig}'" >&2; exit 1 ;; \
+      esac; \
+    done
+RUN set -e; \
+    for f in /usr/bin/flm-hrx /usr/lib64/flm/hrx/*.so; do \
+      test -f "${f}" || { echo "missing binary/library: ${f}" >&2; exit 1; }; \
+      out=$(ldd "${f}") || { echo "ldd failed: ${f}" >&2; exit 1; }; \
+      if printf '%s\n' "${out}" | grep -q 'not found'; then \
+        echo "missing shared library in ${f}:" >&2; \
+        printf '%s\n' "${out}" >&2; \
+        exit 1; \
+      fi; \
+    done
+ENV FLM_MODEL_PATH=/flm \
+    FLM_DISABLE_UPDATE_CHECK=1
+EXPOSE 52625
+ENTRYPOINT ["/usr/bin/flm"]
+CMD ["--help"]
+LABEL org.opencontainers.image.title="flm" \
+      org.opencontainers.image.description="FastFlowLM on the AMD XDNA2 NPU (hrx runtime): serve" \
+      org.opencontainers.image.version="${FLM_VERSION}" \
+      flm.backend="npu" \
+      flm.runtime="hrx" \
+      flm.version="${FLM_VERSION}" \
+      hrx.version="${HRX_VERSION}" \
+      copr.key-fingerprint="${COPR_KEY_FPR}"
+
+# XRT runtime variant (`FLM_RUNTIME=xrt` / `make flm/xrt`): installs fastflowlm-xrt
+# plus pinned xrt-base, xrt-npu and xrt-plugin-amdxdna, with no hrx packages.
+FROM copr-key AS copr-xrt
+ARG COPR_URL
+ARG COPR_KEY_FPR
+ARG FLM_VERSION
+ARG XRT_VERSION
+RUN test -n "${FLM_VERSION}" && test -n "${XRT_VERSION}" \
+    || { echo "FLM_VERSION and XRT_VERSION are required: build via 'make flm/xrt'" >&2; exit 1; }
+RUN for v in "${FLM_VERSION}" "${XRT_VERSION}"; do \
+      printf '%s' "${v}" | grep -qxE '[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+' \
+        || { echo "${v} is not <version>-<release>.fc<N>" >&2; exit 1; }; \
+      case "${v}" in *".fc$(rpm -E %fedora)") ;; \
+        *) echo "${v} is not an fc$(rpm -E %fedora) build" >&2; exit 1 ;; \
+      esac; \
+    done
+RUN cd /rpms \
+    && for p in "fastflowlm-${FLM_VERSION}" "fastflowlm-xrt-${FLM_VERSION}" "xrt-base-${XRT_VERSION}" "xrt-npu-${XRT_VERSION}" "xrt-plugin-amdxdna-${XRT_VERSION}"; do \
+         initial=$(printf '%s' "${p}" | cut -c1); \
+         curl -fsSLO "${COPR_URL}/fedora-$(rpm -E %fedora)-x86_64/Packages/${initial}/${p}.x86_64.rpm" || exit 1; \
+       done
+RUN n=0; \
+    for f in /rpms/*.rpm; do \
+      n=$((n + 1)); \
+      out=$(rpmkeys --dbpath /keyring -Kv --define '_pkgverify_level all' "${f}") \
+        || { printf '%s\n' "${out}" >&2; echo "${f}: signature check failed" >&2; exit 1; }; \
+      printf '%s\n' "${out}"; \
+      printf '%s\n' "${out}" | grep -qiE "signature, key fingerprint: ${COPR_KEY_FPR}: OK" \
+        || { echo "${f}: not signed by key ${COPR_KEY_FPR}" >&2; exit 1; }; \
+    done; \
+    [ "${n}" -eq 5 ] || { echo "expected 5 RPMs, found ${n}" >&2; exit 1; }
+
+FROM ${RUNTIME_IMAGE} AS serve-xrt
+ARG FLM_VERSION
+ARG XRT_VERSION
+ARG COPR_KEY_FPR
+RUN --mount=type=bind,from=copr-xrt,source=/rpms,target=/rpms \
+    --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs /rpms/*.rpm \
+    && test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' fastflowlm)" = "${FLM_VERSION}" \
+    && test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' fastflowlm-xrt)" = "${FLM_VERSION}" \
+    && test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' xrt-base)" = "${XRT_VERSION}" \
+    && test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' xrt-npu)" = "${XRT_VERSION}" \
+    && test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' xrt-plugin-amdxdna)" = "${XRT_VERSION}" \
+    && ! rpm -q fastflowlm-hrx >/dev/null 2>&1 \
+    && ! rpm -q hrx >/dev/null 2>&1 \
+    && test -x /usr/bin/flm-xrt \
+    && test "$(readlink -f /usr/bin/flm)" = /usr/bin/flm-xrt
+RUN for p in fastflowlm fastflowlm-xrt xrt-base xrt-npu xrt-plugin-amdxdna; do \
+      sig=$(rpm -q --qf '%{RSAHEADER:pgpsig}' "${p}"); \
+      case "${sig}" in *"Key ID $(printf '%s' "${COPR_KEY_FPR}" | tail -c 16 | tr 'A-F' 'a-f')") ;; \
+        *) echo "${p}: unexpected signature '${sig}'" >&2; exit 1 ;; \
+      esac; \
+    done
+RUN ldconfig \
+    && out=$(ldconfig -p) \
+    && printf '%s\n' "${out}" | grep -q '/opt/xilinx/xrt/lib64/' \
+    || { echo "/opt/xilinx/xrt/lib64 missing from ldconfig cache" >&2; exit 1; }
+RUN set -e; \
+    for f in /usr/bin/flm-xrt /opt/xilinx/xrt/bin/unwrapped/xrt-* /opt/xilinx/xrt/bin/unwrapped/xclbinutil /usr/lib64/flm/xrt/*.so /opt/xilinx/xrt/lib64/*.so* /opt/xilinx/xrt/lib64/xrt/module/*.so*; do \
+      test -f "${f}" || { echo "missing binary/library: ${f}" >&2; exit 1; }; \
+      out=$(ldd "${f}") || { echo "ldd failed: ${f}" >&2; exit 1; }; \
+      if printf '%s\n' "${out}" | grep -q 'not found'; then \
+        echo "missing shared library in ${f}:" >&2; \
+        printf '%s\n' "${out}" >&2; \
+        exit 1; \
+      fi; \
+    done
+ENV FLM_MODEL_PATH=/flm \
+    FLM_DISABLE_UPDATE_CHECK=1
+EXPOSE 52625
+ENTRYPOINT ["/usr/bin/flm"]
+CMD ["--help"]
+LABEL org.opencontainers.image.title="flm" \
+      org.opencontainers.image.description="FastFlowLM on the AMD XDNA2 NPU (xrt runtime): serve" \
+      org.opencontainers.image.version="${FLM_VERSION}" \
+      flm.backend="npu" \
+      flm.runtime="xrt" \
+      flm.version="${FLM_VERSION}" \
+      xrt.version="${XRT_VERSION}" \
+      copr.key-fingerprint="${COPR_KEY_FPR}"

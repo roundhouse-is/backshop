@@ -1,0 +1,99 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# HRX Loom (AMD GPU via bundled libamdf) on Fedora. No ROCm SDK required.
+# Targets: wheel / serve / import. Build through `make loom BACKEND=rocm`,
+# which passes the digest-pinned Fedora bases and the SHA256-pinned wheel
+# from versions/common.mk and versions/amd.mk.
+# Design rationale: AGENTS.md §8; docs/architecture/backends.md.
+# ---------------------------------------------------------------------------
+
+ARG BUILD_IMAGE
+ARG RUNTIME_IMAGE
+
+# Fetch the pinned hrx-loom wheel from PyPI, verify its SHA256, confirm its
+# metadata version matches LOOM_VERSION, and unpack the native tools and
+# bundled libamdf/IREE/LoomC libraries from the wheel's scripts payload.
+FROM ${BUILD_IMAGE} AS wheel
+ARG LOOM_VERSION
+ARG LOOM_WHL_URL
+ARG LOOM_WHL_SHA256
+RUN test -n "${LOOM_VERSION}" && test -n "${LOOM_WHL_URL}" && test -n "${LOOM_WHL_SHA256}" \
+    || { echo "LOOM_VERSION, LOOM_WHL_URL and LOOM_WHL_SHA256 are required: build via 'make loom'" >&2; exit 1; }
+RUN printf '%s' "${LOOM_VERSION}" | grep -qxE '[0-9]+(\.[0-9]+)+([a-z0-9.+-]*)?' \
+    || { echo "LOOM_VERSION=${LOOM_VERSION} is malformed" >&2; exit 1; }
+RUN printf '%s' "${LOOM_WHL_SHA256}" | grep -qxE '[0-9a-f]{64}' \
+    || { echo "LOOM_WHL_SHA256=${LOOM_WHL_SHA256} is not a 64-digit lower-case hex SHA256" >&2; exit 1; }
+RUN --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    dnf install -y --setopt=install_weak_deps=False --nodocs unzip
+RUN mkdir -p /wheels /unpack /loom-bin \
+    && whl="/wheels/hrx_loom-${LOOM_VERSION}-py3-none-manylinux_2_39_x86_64.whl" \
+    && curl -fsSL -o "${whl}" "${LOOM_WHL_URL}" \
+    && printf '%s  %s\n' "${LOOM_WHL_SHA256}" "${whl}" | sha256sum -c - \
+    && unzip -q "${whl}" \
+         "hrx_loom-${LOOM_VERSION}.data/scripts/*" \
+         "hrx_loom-${LOOM_VERSION}.dist-info/METADATA" \
+         -d /unpack \
+    && grep -qx "Version: ${LOOM_VERSION}" "/unpack/hrx_loom-${LOOM_VERSION}.dist-info/METADATA" \
+    && cp -a "/unpack/hrx_loom-${LOOM_VERSION}.data/scripts/." /loom-bin/ \
+    && chmod 0755 /loom-bin/* \
+    && test -x /loom-bin/loom-serve \
+    && test -x /loom-bin/amdf-info \
+    && test -f /loom-bin/libiree.so \
+    && test -f /loom-bin/libloomc.so
+
+# Minimal native serving image: no ROCm SDK and no Python. Every native binary
+# carries RUNPATH=$ORIGIN, so placing binaries and libiree.so/libloomc.so
+# together in /usr/local/bin resolves them without LD_LIBRARY_PATH.
+FROM ${RUNTIME_IMAGE} AS serve
+ARG LOOM_VERSION
+ARG LOOM_WHL_SHA256
+RUN --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs libstdc++
+COPY --from=wheel /loom-bin/ /usr/local/bin/
+RUN for b in amdf-info libiree.so libloomc.so loom-benchmark loom-check \
+             loom-compile loom-format loom-import-cxx loom-link loom-opt \
+             loom-run loom-serve loom-test; do \
+      test -f "/usr/local/bin/${b}" || { echo "missing /usr/local/bin/${b}" >&2; exit 1; }; \
+      if ldd "/usr/local/bin/${b}" 2>&1 | grep -q 'not found'; then \
+        ldd "/usr/local/bin/${b}" >&2; \
+        echo "${b}: unresolved shared library" >&2; \
+        exit 1; \
+      fi; \
+    done \
+    && /usr/local/bin/loom-serve --version \
+    && /usr/local/bin/amdf-info --help >/dev/null
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/loom-serve"]
+CMD ["--help"]
+LABEL org.opencontainers.image.title="loom" \
+      org.opencontainers.image.description="HRX Loom (AMD GPU via libamdf): serve" \
+      org.opencontainers.image.version="${LOOM_VERSION}" \
+      loom.backend="rocm" \
+      loom.version="${LOOM_VERSION}" \
+      loom.wheel-sha256="${LOOM_WHL_SHA256}"
+
+# Model acquisition variant: adds Python and hrx-loom[hf] (loom-fetch +
+# huggingface_hub) without bloating the serving image. Symlinks duplicate
+# native payloads inside the venv back to /usr/local/bin.
+FROM serve AS import
+ARG LOOM_VERSION
+RUN --mount=type=bind,from=wheel,source=/wheels,target=/wheels \
+    --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        python3 python3-pip ca-certificates \
+    && python3 -m venv --without-pip /opt/loom-venv \
+    && python3 -m pip --python /opt/loom-venv/bin/python install --no-cache-dir \
+        "/wheels/hrx_loom-${LOOM_VERSION}-py3-none-manylinux_2_39_x86_64.whl[hf]" \
+    && for f in /usr/local/bin/amdf-info /usr/local/bin/loom-* /usr/local/bin/lib*.so; do \
+         base=$(basename "${f}"); \
+         if [ -e "/opt/loom-venv/bin/${base}" ]; then \
+           ln -sf "${f}" "/opt/loom-venv/bin/${base}"; \
+         fi; \
+       done \
+    && microdnf remove -y python3-pip \
+    && /opt/loom-venv/bin/loom-fetch --help >/dev/null
+ENV PATH="/opt/loom-venv/bin:${PATH}"
+ENTRYPOINT ["/opt/loom-venv/bin/loom-fetch"]
+CMD ["--help"]
+LABEL org.opencontainers.image.title="loom-import" \
+      org.opencontainers.image.description="HRX Loom (AMD GPU via libamdf): import (serve + loom-fetch[hf])"
