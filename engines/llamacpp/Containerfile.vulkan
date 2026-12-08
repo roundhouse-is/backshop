@@ -94,7 +94,9 @@ RUN fc="fc$(rpm -E %fedora)"; \
     && for p in mesa-vulkan-drivers mesa-filesystem; do \
          curl -fsSLO "${MESA_KOJI}/${ver}/${rel}/data/signed/${MESA_SIGNING_KEY}/x86_64/${p}-${MESA_VERSION}.x86_64.rpm" || exit 1; \
        done \
-    && rpmkeys --import "/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$(rpm -E %fedora)-primary"
+    && key="/usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-$(rpm -E %fedora)-primary"; \
+    [ -f "$key" ] || key="/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$(rpm -E %fedora)-primary"; \
+    rpmkeys --import "$key"
 RUN n=0; \
     for f in /rpms/*.rpm; do \
       n=$((n + 1)); \
