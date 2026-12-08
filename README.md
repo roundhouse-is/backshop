@@ -28,8 +28,8 @@ Pre-built images are published to `ghcr.io/roundhouse-is` under the tag grammar 
 ```sh
 podman pull ghcr.io/roundhouse-is/rocm-runtime:10.1.0a20260822-gfx1100-gfx1150-gfx1151-gfx1201
 podman pull ghcr.io/roundhouse-is/llamacpp:rocm10.1.0a20260822-gfx1100-gfx1150-gfx1151-gfx1201-master
-podman pull ghcr.io/roundhouse-is/llamacpp:vulkan-mesa26.2.7-1.fc44-master
-podman pull ghcr.io/roundhouse-is/flm:1.0.13-1.fc44-hrx0.3.0-7.fc44
+podman pull ghcr.io/roundhouse-is/llamacpp:vulkan-mesa26.2.8-1.fc45-master
+podman pull ghcr.io/roundhouse-is/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45
 ```
 
 ### Build locally

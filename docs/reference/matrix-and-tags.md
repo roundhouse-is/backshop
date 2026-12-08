@@ -47,8 +47,8 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 |---|---|---|
 | `<ver>` | AMD ROCm SDK release (`ROCM_VERSION`), a release or dated nightly string | `10.1.0a20260822`, `7.13.0a20260515` |
 | `<arch>` | `GPU_TARGETS` joined with `-` | `gfx1201`, `gfx1100-gfx1150-gfx1151-gfx1201` |
-| `<mesa-ver>` | Fedora version-release of the pinned Mesa build (`MESA_VERSION`), Vulkan images only | `26.2.7-1.fc44`, `26.2.6-1.fc44` |
-| `<flm-ver>`, `<hrx-ver>`, `<xrt-ver>` | Fedora version-release of pinned `fastflowlm` / `fastflowlm-hrx` / `fastflowlm-xrt` (`FLM_VERSION`), `hrx` (`HRX_VERSION`), and XRT packages (`XRT_VERSION`), FastFlowLM images only | `1.0.13-1.fc44`, `0.3.0-7.fc44`, `2.27.44-1.fc44` |
+| `<mesa-ver>` | Fedora version-release of the pinned Mesa build (`MESA_VERSION`), Vulkan images only | `26.2.8-1.fc45`, `26.2.7-1.fc45` |
+| `<flm-ver>`, `<hrx-ver>`, `<xrt-ver>` | Fedora version-release of pinned `fastflowlm` / `fastflowlm-hrx` / `fastflowlm-xrt` (`FLM_VERSION`), `hrx` (`HRX_VERSION`), and XRT packages (`XRT_VERSION`), FastFlowLM images only | `1.0.13-1.fc45`, `0.3.0-7.fc45`, `2.27.44-1.fc45` |
 | `<loom-ver>` | Pinned `hrx-loom` PyPI release (`LOOM_VERSION`), HRX Loom images only | `0.3.0` |
 | `<infinity-ver>` | Pinned `infinity_emb` PyPI release (`INFINITY_VERSION`), Infinity images only | `0.0.80` |
 | `-import` | `VARIANT=import` (`make loom/import`): adds Python and `hrx-loom[hf]` (`loom-fetch`) to the minimal native Loom `serve` image | `-import` |
@@ -67,19 +67,19 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 - **`llama.cpp` fork:**
   `localhost/llamacpp:rocm10.1.0a20260822-gfx1151-halo-box-strix-llama.cpp-main`
 - **`llama.cpp` on Vulkan, serve and bench:**
-  `localhost/llamacpp:vulkan-mesa26.2.7-1.fc44-b11515`
-  `localhost/llamacpp:vulkan-mesa26.2.7-1.fc44-b11515-bench`
-- **`llama.cpp` on Vulkan, newer Mesa (`MESA_VERSION=26.2.4-1.fc44`):**
-  `localhost/llamacpp:vulkan-mesa26.2.4-1.fc44-b11515`
+  `localhost/llamacpp:vulkan-mesa26.2.8-1.fc45-b11515`
+  `localhost/llamacpp:vulkan-mesa26.2.8-1.fc45-b11515-bench`
+- **`llama.cpp` on Vulkan, newer Mesa (`MESA_VERSION=26.2.8-1.fc45`):**
+  `localhost/llamacpp:vulkan-mesa26.2.8-1.fc45-b11515`
 - **FastFlowLM on the XDNA2 NPU (`hrx` default and `xrt`):**
-  `localhost/flm:1.0.13-1.fc44-hrx0.3.0-7.fc44`
-  `localhost/flm:1.0.13-1.fc44-xrt2.27.44-1.fc44`
+  `localhost/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45`
+  `localhost/flm:1.0.13-1.fc45-xrt2.27.44-1.fc45`
 - **HRX Loom (AMD GPU via `libamdf`, serve and import):**
   `localhost/loom:rocm-0.3.0`
   `localhost/loom:rocm-0.3.0-import`
 - **HRX Loom on Vulkan (Mesa RADV, serve and import):**
-  `localhost/loom:vulkan-mesa26.2.7-1.fc44-0.3.0`
-  `localhost/loom:vulkan-mesa26.2.7-1.fc44-0.3.0-import`
+  `localhost/loom:vulkan-mesa26.2.8-1.fc45-0.3.0`
+  `localhost/loom:vulkan-mesa26.2.8-1.fc45-0.3.0-import`
 - **`vLLM` default (prebuilt wheel, or the compiled fallback; same tag):**
   `localhost/vllm:rocm10.1.0a20260822-gfx1201`
 - **`vLLM` source build (0.26):**
@@ -154,34 +154,34 @@ flowchart TD
 
 ### What It Defines
 
-- `FEDORA_VERSION` (default `44`) in `versions/common.mk`, passed to every build including the venv-build stages.
+- `FEDORA_VERSION` (default `45`) in `versions/common.mk`, passed to every build including the venv-build stages.
 - Go-forward pins in `versions/amd.mk`: `GO_FORWARD_VER`, `GO_FORWARD_PY`, `GO_FORWARD_TORCH_ROCM`, the torch/torchvision/torchaudio versions (`GO_FORWARD_TORCH*`), `GO_FORWARD_INDEX`, `GO_FORWARD_FRAMEWORKS`, and the vLLM source and wheel pins (`GO_FORWARD_VLLM_REF`, `GO_FORWARD_VLLM_PATCH`, `GO_FORWARD_VLLM_WHL`, which is empty unless a built wheel is pinned, and `GO_FORWARD_AITER_WHL`).
 - `FLASH_ATTN_WHL`, the single flash-attn pin for both lines.
 - Stable pins: `STABLE_VER`, `STABLE_PY`, the torch/torchvision/torchaudio versions (`STABLE_TORCH*`), and the per-family index base (`STABLE_INDEX_BASE`).
 - `GO_FORWARD_SERIES := 7.15 10.%`, the ROCm series that use the go-forward line.
 - `ROCM_VERSION ?= $(GO_FORWARD_VER)`, `GPU_TARGETS`, `CDNA_TARGETS`, `ENABLE_CDNA`, and the derived `FAMILY`.
-- Fedora bases for the non-ROCm engines in `versions/common.mk`: `FEDORA_BUILD_BASE` (`fedora:44`) and `FEDORA_RUNTIME_BASE` (`fedora-minimal:44`), each pinned by its multi-arch index digest; `MESA_VERSION` (default `26.2.7-1.fc44`, overridable); `MESA_KOJI`, the Koji package root; and `MESA_SIGNING_KEY` (`6d9f90a6`), the Fedora 44 key whose signed copies the build downloads. See [Backend Build Graph: ROCm, Vulkan and the NPU](../architecture/backends.md).
-- NPU pins (`make flm`, `make flm/xrt`): the same `FEDORA_*` bases, `FLM_VERSION` (default `1.0.13-1.fc44`), `HRX_VERSION` (default `0.3.0-7.fc44`, used when `FLM_RUNTIME=hrx`), `XRT_VERSION` (default `2.27.44-1.fc44`, used when `FLM_RUNTIME=xrt`), exact builds from the Copr project, `COPR_URL`, `COPR_KEY_URL`, and `COPR_KEY_FPR`, the full fingerprint of the Copr project key.
+- Fedora bases for the non-ROCm engines in `versions/common.mk`: `FEDORA_BUILD_BASE` (`fedora:45`) and `FEDORA_RUNTIME_BASE` (`fedora-minimal:45`), each pinned by its multi-arch index digest; `MESA_VERSION` (default `26.2.8-1.fc45`, overridable); `MESA_KOJI`, the Koji package root; and `MESA_SIGNING_KEY` (`f577861e`), the Fedora 45 key whose signed copies the build downloads. See [Backend Build Graph: ROCm, Vulkan and the NPU](../architecture/backends.md).
+- NPU pins (`make flm`, `make flm/xrt`): the same `FEDORA_*` bases, `FLM_VERSION` (default `1.0.13-1.fc45`), `HRX_VERSION` (default `0.3.0-7.fc45`, used when `FLM_RUNTIME=hrx`), `XRT_VERSION` (default `2.27.44-1.fc45`, used when `FLM_RUNTIME=xrt`), exact builds from the Copr project, `COPR_URL`, `COPR_KEY_URL`, and `COPR_KEY_FPR`, the full fingerprint of the Copr project key.
 - HRX Loom pins (`make loom`): the same `FEDORA_*` bases (and `MESA_*` pins for `BACKEND=vulkan`), plus `LOOM_VERSION` (default `0.3.0`), `LOOM_WHL_URL`, and `LOOM_WHL_SHA256` in `versions/amd.mk`.
 
 ### Vulkan Pins
 
 | Pin | Value | Why |
 |---|---|---|
-| `FEDORA_BUILD_BASE` | `registry.fedoraproject.org/fedora:44@sha256:db992464...` | Build toolchain (gcc, glslc, Vulkan headers) fixed by digest |
-| `FEDORA_RUNTIME_BASE` | `registry.fedoraproject.org/fedora-minimal:44@sha256:108dfab7...` | Runtime base fixed by digest |
-| `MESA_VERSION` | `26.2.7-1.fc44` (the newest signed Fedora 44 Mesa on Koji when pinned) | The RADV driver is part of the result; a Mesa mismatch has caused silent CPU fallback |
-| `MESA_KOJI`, `MESA_SIGNING_KEY` | `https://kojipkgs.fedoraproject.org/packages/mesa`, `6d9f90a6` | Koji keeps every build; the updates repository keeps only the newest |
+| `FEDORA_BUILD_BASE` | `registry.fedoraproject.org/fedora:45@sha256:e47224dc...` | Build toolchain (gcc, glslc, Vulkan headers) fixed by digest |
+| `FEDORA_RUNTIME_BASE` | `registry.fedoraproject.org/fedora-minimal:45@sha256:f5526a83...` | Runtime base fixed by digest |
+| `MESA_VERSION` | `26.2.8-1.fc45` (the newest signed Fedora 45 Mesa on Koji when pinned) | The RADV driver is part of the result; a Mesa mismatch has caused silent CPU fallback |
+| `MESA_KOJI`, `MESA_SIGNING_KEY` | `https://kojipkgs.fedoraproject.org/packages/mesa`, `f577861e` | Koji keeps every build; the updates repository keeps only the newest |
 
-To bump Mesa, pick a build from Fedora's update system for the same release, set `MESA_VERSION`, and rebuild. A build that is not signed yet, or not for the base's Fedora release, fails the `mesa` stage. Bump the base digests with `skopeo inspect --raw docker://<image>:44 | sha256sum`.
+To bump Mesa, pick a build from Fedora's update system for the same release, set `MESA_VERSION`, and rebuild. A build that is not signed yet, or not for the base's Fedora release, fails the `mesa` stage. Bump the base digests with `skopeo inspect --raw docker://<image>:45 | sha256sum`.
 
 ### NPU Pins
 
 | Pin | Value | Why |
 |---|---|---|
-| `FLM_VERSION` | `1.0.13-1.fc44` | One build for `fastflowlm`, `fastflowlm-hrx` (`FLM_RUNTIME=hrx`), and `fastflowlm-xrt` (`FLM_RUNTIME=xrt`) (one source package) |
-| `HRX_VERSION` | `0.3.0-7.fc44` | The `hrx` runtime library `fastflowlm-hrx` links against (`FLM_RUNTIME=hrx`, default, `241 MB`) |
-| `XRT_VERSION` | `2.27.44-1.fc44` | Pinned `xrt-base`, `xrt-npu`, and `xrt-plugin-amdxdna` packages that `fastflowlm-xrt` links against (`FLM_RUNTIME=xrt` / `make flm/xrt`, `482 MB`) |
+| `FLM_VERSION` | `1.0.13-1.fc45` | One build for `fastflowlm`, `fastflowlm-hrx` (`FLM_RUNTIME=hrx`), and `fastflowlm-xrt` (`FLM_RUNTIME=xrt`) (one source package) |
+| `HRX_VERSION` | `0.3.0-7.fc45` | The `hrx` runtime library `fastflowlm-hrx` links against (`FLM_RUNTIME=hrx`, default, `241 MB`) |
+| `XRT_VERSION` | `2.27.44-1.fc45` | Pinned `xrt-base`, `xrt-npu`, and `xrt-plugin-amdxdna` packages that `fastflowlm-xrt` links against (`FLM_RUNTIME=xrt` / `make flm/xrt`, `482 MB`) |
 | `COPR_KEY_FPR` | `A06C4166E5F141EECF36F24C670C2EE221DB8200` | A key fetched from `COPR_KEY_URL` that does not match fails the build |
 
 To bump FastFlowLM, list the project's builds (`coprctl` or the Copr web page), set `FLM_VERSION` and `HRX_VERSION` (and `XRT_VERSION` for XRT builds) to builds for the same Fedora release, and rebuild. The default `hrx` variant carries no XRT (`241 MB`); `FLM_RUNTIME=xrt` adds the pinned XRT packages (`482 MB`) when downstream engines or kernels require full XRT APIs such as `xrt::kernel` / `d3:lite`. If the Copr project rotates its key, verify the new fingerprint independently before changing `COPR_KEY_FPR`.

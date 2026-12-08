@@ -158,15 +158,15 @@ log_has "every tool and example on request" "LLAMA_BUILD_EXAMPLES=ON"
 log_has "bench image tag" "llamacpp:rocm10.1.0a20260822-gfx1201-deadbeef-bench"
 
 echo "== llama.cpp on Vulkan (Mesa RADV) =="
-expect_var IMG localhost/llamacpp:vulkan-mesa26.2.7-1.fc44-master BACKEND=vulkan
-expect_var IMG localhost/llamacpp:vulkan-mesa26.2.4-1.fc44-b11515-bench BACKEND=vulkan MESA_VERSION=26.2.4-1.fc44 REF=b11515 VARIANT=bench
-expect_var IMG localhost/llamacpp:vulkan-mesa26.2.7-1.fc44-charlie12345-ROCmFPX-main BACKEND=vulkan LLAMACPP_REPO=charlie12345/ROCmFPX REF=main
+expect_var IMG localhost/llamacpp:vulkan-mesa26.2.8-1.fc45-master BACKEND=vulkan
+expect_var IMG localhost/llamacpp:vulkan-mesa26.2.4-1.fc45-b11515-bench BACKEND=vulkan MESA_VERSION=26.2.4-1.fc45 REF=b11515 VARIANT=bench
+expect_var IMG localhost/llamacpp:vulkan-mesa26.2.8-1.fc45-charlie12345-ROCmFPX-main BACKEND=vulkan LLAMACPP_REPO=charlie12345/ROCmFPX REF=main
 sha=3d65c90d04d337e88f2b1f7f0061f40a5324e662
 run_target llamacpp 0 BACKEND=vulkan REF=$sha
 log_has "vulkan builds its own Containerfile from its own context" "--file engines/llamacpp/Containerfile.vulkan engines/llamacpp$"
-log_has "vulkan build base is pinned by digest" "BUILD_IMAGE=registry.fedoraproject.org/fedora:44@sha256:"
-log_has "vulkan runtime base is pinned by digest" "RUNTIME_IMAGE=registry.fedoraproject.org/fedora-minimal:44@sha256:"
-log_has "vulkan passes the Mesa pin" "MESA_VERSION=26.2.7-1.fc44"
+log_has "vulkan build base is pinned by digest" "BUILD_IMAGE=registry.fedoraproject.org/fedora:45@sha256:"
+log_has "vulkan runtime base is pinned by digest" "RUNTIME_IMAGE=registry.fedoraproject.org/fedora-minimal:45@sha256:"
+log_has "vulkan passes the Mesa pin" "MESA_VERSION=26.2.8-1.fc45"
 log_has "a full SHA becomes the revision label" "LLAMACPP_COMMIT=$sha"
 log_has "serve builds no bench tools" "LLAMA_EXTRA_TARGETS= "
 if grep -q -- "rocm" "$PODMAN_LOG"; then fail "vulkan needs no ROCm base or arg"; else pass "vulkan needs no ROCm base or arg"; fi
@@ -183,7 +183,7 @@ GIT_OUT="$(printf '1111111111111111111111111111111111111111\trefs/tags/b11515\n%
 log_has "an annotated tag is peeled to its commit" "LLAMACPP_COMMIT=$sha"
 GIT_OUT="$(printf '%s\trefs/tags/b11515' "$sha")" run_target llamacpp/bench 0 BACKEND=vulkan REF=b11515
 log_has "vulkan bench adds the benchmark tools" "LLAMA_EXTRA_TARGETS=llama-bench llama-batched-bench"
-log_has "vulkan bench tag" "--tag localhost/llamacpp:vulkan-mesa26.2.7-1.fc44-b11515-bench"
+log_has "vulkan bench tag" "--tag localhost/llamacpp:vulkan-mesa26.2.8-1.fc45-b11515-bench"
 run_target llamacpp 2 BACKEND=cuda REF=master
 out_has "an unknown backend is refused" "BACKEND must be one of"
 run_target portable-tarball 2 BACKEND=vulkan
@@ -291,7 +291,7 @@ run_target bench/ab 2 REF=b11515
 out_has "bench/ab needs a model" "MODEL=<path"
 PODMAN_OUT=$gpu_json run_target bench/ab 0 "${ab[@]}"
 log_has "rocm run passes /dev/kfd" "run --rm --device /dev/kfd --device /dev/dri .*HIP_VISIBLE_DEVICES=0 .*llamacpp:rocm10.1.0a20260822-gfx1151-b11515-bench"
-log_has "vulkan run passes only the render nodes" "run --rm --device /dev/dri --group-add keep-groups .*GGML_VK_VISIBLE_DEVICES=0 .*llamacpp:vulkan-mesa26.2.7-1.fc44-b11515-bench"
+log_has "vulkan run passes only the render nodes" "run --rm --device /dev/dri --group-add keep-groups .*GGML_VK_VISIBLE_DEVICES=0 .*llamacpp:vulkan-mesa26.2.8-1.fc45-b11515-bench"
 if grep -- "--entrypoint /usr/local/bin/llama-bench" "$PODMAN_LOG" | grep "vulkan-mesa" | grep -q "/dev/kfd"; then fail "vulkan bench has no /dev/kfd"; else pass "vulkan bench has no /dev/kfd"; fi
 log_has "rocm gets its own ubatch sweep" "llamacpp:rocm.*-bench -m /models/m.gguf -ngl 99 -fa 1 -ub 256,512,1024"
 log_has "same model and args on vulkan" "llamacpp:vulkan.*-bench -m /models/m.gguf -ngl 99 -fa 1 -ub 256,512,1024 -p 512 -n 128 -d 0,4096,16384 -r 3 -o json"
@@ -301,7 +301,7 @@ if ls "$tmp"/ab/*/host.txt >/dev/null 2>&1 && grep -q '^kernel: ' "$tmp"/ab/*/ho
 if grep -q -- "/var/cache/mesa:z" "$PODMAN_LOG"; then fail "no :z relabel under label=disable"; else pass "no :z relabel under label=disable"; fi
 if grep -q "^build " "$PODMAN_LOG"; then fail "existing images are reused"; else pass "existing images are reused"; fi
 PODMAN_OUT=$gpu_json PODMAN_FAIL="image exists localhost/llamacpp:vulkan" run_target bench/ab 0 "${ab[@]}" VULKAN_UBATCH=256 ALLOW_UNRESOLVED=1
-log_has "a missing vulkan image is built at the same REF" "build --target bench --tag localhost/llamacpp:vulkan-mesa26.2.7-1.fc44-b11515-bench"
+log_has "a missing vulkan image is built at the same REF" "build --target bench --tag localhost/llamacpp:vulkan-mesa26.2.8-1.fc45-b11515-bench"
 log_has "per-backend ubatch override" "llamacpp:vulkan.*-bench -m /models/m.gguf -ngl 99 -fa 1 -ub 256 "
 PODMAN_OUT='[{"gpu_info": "llvmpipe (LLVM 22.1.0, 256 bits)", "backends": "Vulkan"}]' run_target bench/ab 2 "${ab[@]}"
 out_has "a lavapipe run fails as a CPU fallback" "fell back to the CPU"
@@ -311,29 +311,29 @@ PODMAN_OUT=$gpu_json PODMAN_FAIL="--entrypoint /usr/local/bin/llama-bench" run_t
 out_has "a failed podman run is reported" "podman run failed"
 
 echo "== FastFlowLM on the XDNA2 NPU =="
-expect_var FLM_IMG localhost/flm:1.0.13-1.fc44-hrx0.3.0-7.fc44
-expect_var FLM_IMG localhost/flm:1.0.14-1.fc44-hrx0.3.0-7.fc44 FLM_VERSION=1.0.14-1.fc44
+expect_var FLM_IMG localhost/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45
+expect_var FLM_IMG localhost/flm:1.0.14-1.fc45-hrx0.3.0-7.fc45 FLM_VERSION=1.0.14-1.fc45
 run_target flm 0
 log_has "flm builds its own Containerfile from its own context" "--file engines/flm/Containerfile.npu engines/flm$"
-log_has "flm build base is pinned by digest" "BUILD_IMAGE=registry.fedoraproject.org/fedora:44@sha256:"
-log_has "flm runtime base is pinned by digest" "RUNTIME_IMAGE=registry.fedoraproject.org/fedora-minimal:44@sha256:"
-log_has "flm passes the RPM pins" "FLM_VERSION=1.0.13-1.fc44.*HRX_VERSION=0.3.0-7.fc44"
+log_has "flm build base is pinned by digest" "BUILD_IMAGE=registry.fedoraproject.org/fedora:45@sha256:"
+log_has "flm runtime base is pinned by digest" "RUNTIME_IMAGE=registry.fedoraproject.org/fedora-minimal:45@sha256:"
+log_has "flm passes the RPM pins" "FLM_VERSION=1.0.13-1.fc45.*HRX_VERSION=0.3.0-7.fc45"
 log_has "flm passes the Copr key fingerprint" "COPR_KEY_FPR=[0-9A-F]\{40\}"
-log_has "flm image tag carries both versions" "--tag localhost/flm:1.0.13-1.fc44-hrx0.3.0-7.fc44"
+log_has "flm image tag carries both versions" "--tag localhost/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45"
 if grep -qE -- "rocm|GPU_TARGETS|MESA" "$PODMAN_LOG"; then fail "flm needs no ROCm, GPU target or Mesa arg"; else pass "flm needs no ROCm, GPU target or Mesa arg"; fi
-expect_var FLM_IMG localhost/flm:1.0.13-1.fc44-xrt2.27.44-1.fc44 FLM_RUNTIME=xrt
-expect_var FLM_IMG localhost/flm:1.0.14-1.fc44-xrt2.28.0-1.fc44 FLM_RUNTIME=xrt FLM_VERSION=1.0.14-1.fc44 XRT_VERSION=2.28.0-1.fc44
+expect_var FLM_IMG localhost/flm:1.0.13-1.fc45-xrt2.27.44-1.fc45 FLM_RUNTIME=xrt
+expect_var FLM_IMG localhost/flm:1.0.14-1.fc45-xrt2.28.0-1.fc45 FLM_RUNTIME=xrt FLM_VERSION=1.0.14-1.fc45 XRT_VERSION=2.28.0-1.fc45
 run_target flm 0 FLM_RUNTIME=xrt
 log_has "flm XRT targets serve-xrt" "--target serve-xrt"
 log_has "flm XRT builds from its own Containerfile" "--file engines/flm/Containerfile.npu engines/flm$"
-log_has "flm XRT passes XRT_VERSION pin" "XRT_VERSION=2.27.44-1.fc44"
+log_has "flm XRT passes XRT_VERSION pin" "XRT_VERSION=2.27.44-1.fc45"
 log_has "flm XRT passes Copr key fingerprint" "COPR_KEY_FPR=A06C4166E5F141EECF36F24C670C2EE221DB8200"
-log_has "flm XRT image tag carries flm and xrt versions" "--tag localhost/flm:1.0.13-1.fc44-xrt2.27.44-1.fc44"
+log_has "flm XRT image tag carries flm and xrt versions" "--tag localhost/flm:1.0.13-1.fc45-xrt2.27.44-1.fc45"
 if grep -qE -- "HRX_VERSION=" "$PODMAN_LOG"; then fail "flm XRT passes no HRX_VERSION arg"; else pass "flm XRT passes no HRX_VERSION arg"; fi
 if grep -qE -- "rocm|GPU_TARGETS|MESA" "$PODMAN_LOG"; then fail "flm XRT needs no ROCm, GPU target or Mesa arg"; else pass "flm XRT needs no ROCm, GPU target or Mesa arg"; fi
 run_target flm/xrt 0
 log_has "flm/xrt targets serve-xrt" "--target serve-xrt"
-log_has "flm/xrt tags XRT image" "--tag localhost/flm:1.0.13-1.fc44-xrt2.27.44-1.fc44"
+log_has "flm/xrt tags XRT image" "--tag localhost/flm:1.0.13-1.fc45-xrt2.27.44-1.fc45"
 run_target flm 0 FLM_RUNTIME=xrt PODMAN_BUILD_ARGS=--no-cache
 log_has "flm XRT forwards PODMAN_BUILD_ARGS" "--no-cache"
 run_target flm 2 FLM_RUNTIME=bad
@@ -351,7 +351,7 @@ log_has "npu run passes the accel node" "--device $tmp/accel0 --group-add keep-g
 log_has "npu run lifts the memlock limit" "--ulimit memlock=-1:-1"
 log_has "npu run disables SELinux labelling" "--security-opt label=disable"
 log_has "npu run mounts the models read-only" "-v $tmp/flm-models:/flm/models:ro"
-log_has "npu run serves the tag" "localhost/flm:1.0.13-1.fc44-hrx0.3.0-7.fc44 serve llama3.2:1b --host 127.0.0.1 --port 8090"
+log_has "npu run serves the tag" "localhost/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45 serve llama3.2:1b --host 127.0.0.1 --port 8090"
 run_target flm/run 0 NPU_DEVICE="$tmp/accel0" NPU_MODELS="$tmp/flm-models" PODMAN_RUN_ARGS="--ipc host" EXTRA_ARGS="--quiet"
 log_has "flm/run takes the container flags" "--ipc host"
 log_has "flm/run takes extra engine flags" "--port 8090 --quiet"
@@ -372,12 +372,12 @@ log_has "bench/npu removes its container" "rm -f flm-bench-1"
 PODMAN_FAIL=validate run_target bench/npu 2 NPU_DEVICE="$tmp/accel0" NPU_MODELS="$tmp/flm-models" BENCH_NPU_DIR="$tmp/npu-bench"
 out_has "a failed NPU preflight stops the bench" "flm validate"
 run_target flm/run 0 FLM_RUNTIME=xrt NPU_DEVICE="$tmp/accel0" NPU_MODELS="$tmp/flm-models"
-log_has "flm/run XRT serves the XRT image" "localhost/flm:1.0.13-1.fc44-xrt2.27.44-1.fc44 serve llama3.2:1b --host 127.0.0.1 --port 8090"
+log_has "flm/run XRT serves the XRT image" "localhost/flm:1.0.13-1.fc45-xrt2.27.44-1.fc45 serve llama3.2:1b --host 127.0.0.1 --port 8090"
 run_target flm/run 2 FLM_RUNTIME=bad NPU_DEVICE="$tmp/accel0" NPU_MODELS="$tmp/flm-models"
 out_has "flm/run rejects invalid FLM_RUNTIME" "FLM_RUNTIME must be hrx or xrt"
 PODMAN_FAIL="image exists" BENCH_START_TIMEOUT=1 run_target bench/npu 2 NPU_DEVICE="$tmp/accel0" NPU_MODELS="$tmp/flm-models" BENCH_NPU_DIR="$tmp/npu-bench" PORT=1 FLM_RUNTIME=xrt
 log_has "bench/npu XRT auto-builds serve-xrt when missing" "--target serve-xrt"
-log_has "bench/npu XRT serves the XRT image on the NPU" "localhost/flm:1.0.13-1.fc44-xrt2.27.44-1.fc44 serve llama3.2:1b"
+log_has "bench/npu XRT serves the XRT image on the NPU" "localhost/flm:1.0.13-1.fc45-xrt2.27.44-1.fc45 serve llama3.2:1b"
 run_target bench/npu 2 FLM_RUNTIME=bad NPU_DEVICE="$tmp/accel0" NPU_MODELS="$tmp/flm-models"
 out_has "bench/npu rejects invalid FLM_RUNTIME" "FLM_RUNTIME must be hrx or xrt"
 
@@ -489,26 +489,26 @@ fi
 echo "== HRX Loom (ROCm libamdf + Vulkan Mesa RADV) =="
 expect_var LOOM_IMG localhost/loom:rocm-0.3.0
 expect_var LOOM_IMG localhost/loom:rocm-0.3.0-import VARIANT=import
-expect_var LOOM_IMG localhost/loom:vulkan-mesa26.2.7-1.fc44-0.3.0 BACKEND=vulkan
-expect_var LOOM_IMG localhost/loom:vulkan-mesa26.2.7-1.fc44-0.3.0-import BACKEND=vulkan VARIANT=import
+expect_var LOOM_IMG localhost/loom:vulkan-mesa26.2.8-1.fc45-0.3.0 BACKEND=vulkan
+expect_var LOOM_IMG localhost/loom:vulkan-mesa26.2.8-1.fc45-0.3.0-import BACKEND=vulkan VARIANT=import
 expect_var LOOM_IMG registry.example/loom:rocm-0.3.0 IMAGE_REGISTRY=registry.example
 run_target loom 0
 log_has "loom rocm builds its own Containerfile from its own context" "--file engines/loom/Containerfile.rocm engines/loom$"
 log_has "loom rocm targets serve by default" "--target serve --tag localhost/loom:rocm-0.3.0"
-log_has "loom rocm build base is pinned by digest" "BUILD_IMAGE=registry.fedoraproject.org/fedora:44@sha256:"
-log_has "loom rocm runtime base is pinned by digest" "RUNTIME_IMAGE=registry.fedoraproject.org/fedora-minimal:44@sha256:"
+log_has "loom rocm build base is pinned by digest" "BUILD_IMAGE=registry.fedoraproject.org/fedora:45@sha256:"
+log_has "loom rocm runtime base is pinned by digest" "RUNTIME_IMAGE=registry.fedoraproject.org/fedora-minimal:45@sha256:"
 log_has "loom rocm passes wheel version and sha256" "LOOM_VERSION=0.3.0.*LOOM_WHL_SHA256=[0-9a-f]\{64\}"
 if grep -qE -- "rocm-build|rocm-runtime|GPU_TARGETS|MESA" "$PODMAN_LOG"; then fail "loom rocm needs no ROCm base, GPU target or Mesa arg"; else pass "loom rocm needs no ROCm base, GPU target or Mesa arg"; fi
 run_target loom/import 0
 log_has "loom/import targets import stage" "--target import --tag localhost/loom:rocm-0.3.0-import"
 run_target loom 0 BACKEND=vulkan
 log_has "loom vulkan builds its own Containerfile from its own context" "--file engines/loom/Containerfile.vulkan engines/loom$"
-log_has "loom vulkan targets serve by default" "--target serve --tag localhost/loom:vulkan-mesa26.2.7-1.fc44-0.3.0"
-log_has "loom vulkan passes the Mesa pin" "MESA_VERSION=26.2.7-1.fc44"
+log_has "loom vulkan targets serve by default" "--target serve --tag localhost/loom:vulkan-mesa26.2.8-1.fc45-0.3.0"
+log_has "loom vulkan passes the Mesa pin" "MESA_VERSION=26.2.8-1.fc45"
 log_has "loom vulkan passes wheel version and sha256" "LOOM_VERSION=0.3.0.*LOOM_WHL_SHA256=[0-9a-f]\{64\}"
 if grep -qE -- "rocm-build|rocm-runtime|GPU_TARGETS" "$PODMAN_LOG"; then fail "loom vulkan needs no ROCm base or GPU target arg"; else pass "loom vulkan needs no ROCm base or GPU target arg"; fi
 run_target loom/import 0 BACKEND=vulkan
-log_has "loom/import vulkan targets import stage" "--target import --tag localhost/loom:vulkan-mesa26.2.7-1.fc44-0.3.0-import"
+log_has "loom/import vulkan targets import stage" "--target import --tag localhost/loom:vulkan-mesa26.2.8-1.fc45-0.3.0-import"
 run_target loom 2 BACKEND=cuda
 out_has "loom refuses an unknown backend" "BACKEND must be one of"
 run_target loom 2 VARIANT=bench

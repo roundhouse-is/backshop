@@ -15,7 +15,7 @@ PODMAN=${PODMAN:-podman}
 SRC_IMG=${PORTABLE_SRC_IMG:?PORTABLE_SRC_IMG is required}
 read -ra BINARIES <<<"${PORTABLE_BINARIES:-llama-server llama-cli llama-perplexity}"
 DIST_DIR=${DIST_DIR:-dist}
-FEDORA_VERSION=${FEDORA_VERSION:-44}
+FEDORA_VERSION=${FEDORA_VERSION:-45}
 ARCH_TAG=${ARCH_TAG:-gfx1201}
 # An image with its own ROCm on the default library path (the Makefile passes
 # the matching rocm-runtime base) — pass 2's leak trap. Optional: if it is not

@@ -17,7 +17,7 @@ flowchart TD
     REF[["REF, LLAMACPP_REPO, VARIANT<br/>(engines/llamacpp/llamacpp.mk)"]]
 
     subgraph ROCM["BACKEND=rocm"]
-        FM["fedora-minimal:44"] --> RB["rocm-build<br/>TheRock SDK + amdclang++"]
+        FM["fedora-minimal:45"] --> RB["rocm-build<br/>TheRock SDK + amdclang++"]
         FM --> RR["rocm-runtime<br/>slim ROCm closure"]
         T[("TheRock SDK tarball")] -. "unpack, scoped to GPU_TARGETS" .-> RB
         RB --> LB["engines/llamacpp/Containerfile.rocm: build<br/>GGML_HIP=ON, per-arch device code"]
@@ -26,10 +26,10 @@ flowchart TD
     end
 
     subgraph VK["BACKEND=vulkan"]
-        FD["fedora:44@digest"] --> VB["engines/llamacpp/Containerfile.vulkan: build<br/>GGML_VULKAN=ON, SPIR-V shaders"]
+        FD["fedora:45@digest"] --> VB["engines/llamacpp/Containerfile.vulkan: build<br/>GGML_VULKAN=ON, SPIR-V shaders"]
         FD --> MS["mesa stage (never shipped)<br/>signed Koji RPMs for MESA_VERSION"]
         K[("Koji: mesa-vulkan-drivers<br/>mesa-filesystem")] -. "rpmkeys --checksig" .-> MS
-        FMD["fedora-minimal:44@digest"] --> VS["serve / bench<br/>llamacpp:vulkan-mesa{ver}-{ref}"]
+        FMD["fedora-minimal:45@digest"] --> VS["serve / bench<br/>llamacpp:vulkan-mesa{ver}-{ref}"]
         MS -- "bind mount, install" --> VS
         VB -- "COPY binaries" --> VS
     end
@@ -44,8 +44,8 @@ flowchart TD
 
 | | ROCm (`engines/llamacpp/Containerfile.rocm`) | Vulkan (`engines/llamacpp/Containerfile.vulkan`) |
 |---|---|---|
-| **Build base** | `rocm-build:<ver>-<arch>` (TheRock SDK) | `fedora:44`, pinned by digest (`FEDORA_BUILD_BASE`) |
-| **Runtime base** | `rocm-runtime:<ver>-<arch>` | `fedora-minimal:44`, pinned by digest (`FEDORA_RUNTIME_BASE`) |
+| **Build base** | `rocm-build:<ver>-<arch>` (TheRock SDK) | `fedora:45`, pinned by digest (`FEDORA_BUILD_BASE`) |
+| **Runtime base** | `rocm-runtime:<ver>-<arch>` | `fedora-minimal:45`, pinned by digest (`FEDORA_RUNTIME_BASE`) |
 | **GPU code** | HIP device code compiled for each `GPU_TARGETS` entry | SPIR-V shaders, compiled by the driver at run time for any GPU |
 | **Driver stack in the image** | ROCm runtime: HIP, comgr, rocBLAS, `.kpack` | Mesa RADV (`mesa-vulkan-drivers`) and the Vulkan loader; no ROCm |
 | **Driver pin** | `ROCM_VERSION` | `MESA_VERSION`, one signed Koji build |
@@ -61,9 +61,9 @@ Both builds clone the repository, fetch the ref (branch, tag, PR ref such as `pu
 
 The Vulkan image's behaviour depends on Mesa as much as on llama.cpp: a Mesa mismatch has been seen to drop llama.cpp to the CPU without an error. Mesa is therefore pinned and recorded:
 
-- `MESA_VERSION` in `versions/common.mk` names one Fedora build (`26.2.7-1.fc44`). The `mesa` stage downloads `mesa-vulkan-drivers` and `mesa-filesystem` of that build from Koji's signed directory (`MESA_SIGNING_KEY`), imports the Fedora release key and checks each RPM with `rpmkeys -Kv --define '_pkgverify_level all'`: rpm 6 verifies only digests by default, so the level is forced, and the stage requires exactly two RPMs, each with a valid signature by `MESA_SIGNING_KEY`. It also fails when `MESA_VERSION` is malformed or the build is not for the base's Fedora release. The image is x86_64 only (the Koji arch path and the RADV manifest `radeon_icd.x86_64.json`, whose presence the `serve` stage asserts).
+- `MESA_VERSION` in `versions/common.mk` names one Fedora build (`26.2.8-1.fc45`). The `mesa` stage downloads `mesa-vulkan-drivers` and `mesa-filesystem` of that build from Koji's signed directory (`MESA_SIGNING_KEY`), imports the Fedora release key and checks each RPM with `rpmkeys -Kv --define '_pkgverify_level all'`: rpm 6 verifies only digests by default, so the level is forced, and the stage requires exactly two RPMs, each with a valid signature by `MESA_SIGNING_KEY`. It also fails when `MESA_VERSION` is malformed or the build is not for the base's Fedora release. The image is x86_64 only (the Koji arch path and the RADV manifest `radeon_icd.x86_64.json`, whose presence the `serve` stage asserts).
 - The `serve` stage installs those RPMs through a bind mount (they never reach a layer as files), resolves their dependencies (LLVM, SPIR-V Tools, libdrm) from the Fedora repositories, and asserts the installed `mesa-vulkan-drivers` version equals `MESA_VERSION`.
-- A newer Mesa is a different `MESA_VERSION`, for example an updates-testing build: `make llamacpp BACKEND=vulkan MESA_VERSION=26.2.4-1.fc44`. The tag carries the Mesa version, so both images coexist.
+- A newer Mesa is a different `MESA_VERSION`, for example an updates-testing build: `make llamacpp BACKEND=vulkan MESA_VERSION=26.2.8-1.fc45`. The tag carries the Mesa version, so both images coexist.
 - `mesa-vulkan-drivers` also ships lavapipe, a CPU Vulkan driver. The image sets `VK_DRIVER_FILES` to the RADV manifest only, so a RADV failure shows up as "no Vulkan devices" instead of a silent run on lavapipe.
 
 ## 4. Tags and Labels
@@ -92,13 +92,13 @@ The Vulkan image carries these labels:
 
 ```mermaid
 flowchart TD
-    FD["fedora:44@digest"] --> CK["copr-key stage (never shipped)<br/>fingerprint check against COPR_KEY_FPR"]
+    FD["fedora:45@digest"] --> CK["copr-key stage (never shipped)<br/>fingerprint check against COPR_KEY_FPR"]
     K[("COPR_KEY_FPR<br/>versions/amd.mk")] -. "must match the fetched key" .-> CK
     CK --> CS["copr stage<br/>signed hrx RPMs"]
     CK --> CX["copr-xrt stage<br/>signed xrt RPMs"]
     C[("Copr abn/amd-npu:<br/>fastflowlm, fastflowlm-hrx, hrx,<br/>fastflowlm-xrt, xrt-*")] -. "pinned builds" .-> CS
     C -. "pinned builds" .-> CX
-    FMD["fedora-minimal:44@digest"] --> FS["serve<br/>flm:{flm-ver}-hrx{hrx-ver}"]
+    FMD["fedora-minimal:45@digest"] --> FS["serve<br/>flm:{flm-ver}-hrx{hrx-ver}"]
     FMD --> FX["serve-xrt<br/>flm:{flm-ver}-xrt{xrt-ver}"]
     CS -- "bind mount, install" --> FS
     CX -- "bind mount, install, ldconfig" --> FX

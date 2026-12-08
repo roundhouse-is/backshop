@@ -35,8 +35,8 @@ make loom                                # localhost/loom:rocm-0.3.0
 make loom/import                         # localhost/loom:rocm-0.3.0-import
 
 # Vulkan 1.3 (Koji-pinned Mesa RADV)
-make loom BACKEND=vulkan                 # localhost/loom:vulkan-mesa26.2.7-1.fc44-0.3.0
-make loom/import BACKEND=vulkan          # localhost/loom:vulkan-mesa26.2.7-1.fc44-0.3.0-import
+make loom BACKEND=vulkan                 # localhost/loom:vulkan-mesa26.2.8-1.fc45-0.3.0
+make loom/import BACKEND=vulkan          # localhost/loom:vulkan-mesa26.2.8-1.fc45-0.3.0-import
 
 # Inspect host AMD GPUs read-only (does not activate devices)
 podman run --rm --device /dev/kfd --device /dev/dri \

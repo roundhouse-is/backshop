@@ -35,7 +35,7 @@ A downstream image starts `FROM` the image for its hardware:
 
 ```dockerfile
 # Build the extra binary in your own stage, then add it to the image.
-FROM registry.fedoraproject.org/fedora:44 AS build
+FROM registry.fedoraproject.org/fedora:45 AS build
 RUN dnf -y install gcc-c++ cmake && dnf clean all
 COPY . /src
 RUN cmake -S /src -B /src/build && cmake --build /src/build

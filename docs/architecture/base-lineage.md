@@ -16,7 +16,7 @@ The base lineage is structured as a single multi-stage build file with three dis
 
 ```mermaid
 flowchart TD
-    F["registry.fedoraproject.org/fedora-minimal:44"] --> B["stage: build<br/>(rocm-build)"]
+    F["registry.fedoraproject.org/fedora-minimal:45"] --> B["stage: build<br/>(rocm-build)"]
     F --> R["stage: runtime<br/>(rocm-runtime)"]
     B --> P["stage: prune<br/>(never shipped)"]
     P -- "COPY /slim" --> R
@@ -25,7 +25,7 @@ flowchart TD
 
 - **build** (`rocm-build`): unpacks the TheRock relocatable SDK into `/opt/rocm` with `tar` in one `RUN` (tarball bind-mounted, not `ADD`ed) and drops per-arch kernel data outside `GPU_TARGETS` in that same `RUN`. Host toolchain: gcc-c++, cmake, ninja-build, ccache, git. SDK toolchain: amdclang++, hipconfig, ROCm headers, CMake configs. Footprint: 9.5 GB (gfx1150) to 12.2 GB (four default targets).
 - **prune** (built `FROM` build, never shipped): computes the slim runtime closure in `/slim`. Retains the load-bearing runtime libraries (libamdhip64, comgr, rocBLAS, hipBLASLt), the already-scoped rocBLAS and hipBLASLt kernels (`lib/rocblas/library`, `lib/hipblaslt/library`) and `.kpack` device code, the LLVM runtime and the architecture bitcode.
-- **runtime** (`rocm-runtime`): `FROM fedora-minimal:44` with libgomp and openssl-libs, copies `/slim` from prune into `/opt/rocm`, and configures the dynamic linker (`/etc/ld.so.conf.d/rocm-therock.conf`). Footprint: 0.85 GB (gfx1150) to 1.24 GB (four default targets).
+- **runtime** (`rocm-runtime`): `FROM fedora-minimal:45` with libgomp and openssl-libs, copies `/slim` from prune into `/opt/rocm`, and configures the dynamic linker (`/etc/ld.so.conf.d/rocm-therock.conf`). Footprint: 0.85 GB (gfx1150) to 1.24 GB (four default targets).
 
 The `build` and `runtime` stages are independent: both start from `fedora-minimal` and unpack the same SDK tarball, and `runtime` receives only the slim closure from `prune`. Both bases are scoped to `GPU_TARGETS`: the `build` stage's unpack `RUN` deletes every path under `lib/` (except `lib/llvm`), `.kpack/` or `share/miopen/` whose name carries a gfx arch outside `GPU_TARGETS` (Tensile files for rocBLAS, hipBLASLt and hipSPARSELt, `.kpack` device code, MIOpen per-arch libraries and databases), so the dropped bytes never reach a layer. The same `RUN` fails if a GPU target has no rocBLAS kernel files. Base images are tagged by ROCm version and GPU target set (`rocm-runtime:<ver>-<arch-tag>`, `rocm-build:<ver>-<arch-tag>`, with the arch tag being `GPU_TARGETS` joined by `-`), so bases for different target sets coexist, and both carry an `amd.gpu-targets` label with that set (a label, never an `ENV`: AGENTS.md §3.3). Downstream builds can read it with `podman inspect` instead of parsing the tag. The base build is the only one whose context is the repository root, because it bind-mounts the SDK tarball from `therock/dist`. Downstream container images compile `FROM rocm-build` and ship `FROM rocm-runtime` for the same target set:
 - `engines/llamacpp/Containerfile.rocm`: Compiles in `rocm-build`, deploys binary into `rocm-runtime`.
@@ -67,7 +67,7 @@ The base lineage optimizes build execution across CI and local development envir
 ## 5. ABI Consistency Across Server Builds
 
 Binary compatibility between compiled binaries and runtime libraries is guaranteed by construction:
-- The `build` and `runtime` stages start from the identical base distribution image (`fedora-minimal:44`).
+- The `build` and `runtime` stages start from the identical base distribution image (`fedora-minimal:45`).
 - Host glibc and libstdc++ symbols are identical between the compilation environment and execution environment.
 - On TheRock 10.x, `librocblas.so` has no embedded device code and loads `../.kpack/blas_lib_<arch>.kpack` (`/opt/rocm/.kpack`) at runtime, so the runtime base ships `.kpack` for `GPU_TARGETS`; without it rocBLAS-only kernels fail with `hipErrorInvalidKernelFile`.
 - The runtime stage consumes shared libraries copied from the same SDK tree as the build stage (via `prune`), and both are built from one tarball for the same ROCm version and target set. There is no drift between header definitions in `rocm-build` and symbol definitions in `rocm-runtime`.

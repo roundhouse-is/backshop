@@ -23,11 +23,11 @@ Media engines (whisper, Kokoro, sd.cpp) are out of scope here. They live in a se
 ## 2. The Image
 
 ```sh
-make flm        # -> localhost/flm:1.0.13-1.fc44-hrx0.3.0-7.fc44 (hrx default, 241 MB); prints image id and digest
-make flm/xrt    # -> localhost/flm:1.0.13-1.fc44-xrt2.27.44-1.fc44 (XRT runtime, 482 MB); prints image id and digest
+make flm        # -> localhost/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45 (hrx default, 241 MB); prints image id and digest
+make flm/xrt    # -> localhost/flm:1.0.13-1.fc45-xrt2.27.44-1.fc45 (XRT runtime, 482 MB); prints image id and digest
 ```
 
-- Base `fedora-minimal:44` by digest; no ROCm, no GPU libraries.
+- Base `fedora-minimal:45` by digest; no ROCm, no GPU libraries.
 - `FLM_RUNTIME` selects one of two mutually exclusive runtime variants:
   - **`hrx` (`FLM_RUNTIME=hrx`, default, `241 MB`):** installs `fastflowlm`, `fastflowlm-hrx`, and `hrx` with no XRT packages (`readlink -f /usr/bin/flm` resolves to `/usr/bin/flm-hrx`).
   - **`xrt` (`FLM_RUNTIME=xrt` or `make flm/xrt`, `482 MB`):** installs `fastflowlm`, `fastflowlm-xrt`, `xrt-base`, `xrt-npu`, and `xrt-plugin-amdxdna` with no `hrx` packages (`readlink -f /usr/bin/flm` resolves to `/usr/bin/flm-xrt`), registers `/opt/xilinx/xrt/lib64/` via `ldconfig`, and checks `ldd` across `/usr/bin/flm-xrt` and `/usr/lib64/flm/xrt/*.so`. Use this variant when workloads or downstream engines need the full XRT user space (for example `xrt::kernel` / `d3:lite` execution paths).
@@ -50,7 +50,7 @@ make flm/xrt    # -> localhost/flm:1.0.13-1.fc44-xrt2.27.44-1.fc44 (XRT runtime,
 
 ```sh
 podman run --rm --device /dev/accel/accel0 --ulimit memlock=-1:-1 \
-  localhost/flm:1.0.13-1.fc44-hrx0.3.0-7.fc44 validate --json
+  localhost/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45 validate --json
 ```
 
 It reports the kernel, firmware, column count, memlock limit and a final `"ready"`. Without a device it prints `"amd_device_found": false`, `"ready": false` and exits 1, so it runs anywhere. `flm --version` prints `FLM v1.0.13`.
@@ -74,7 +74,7 @@ FastFlowLM models are addressed by tag (`llama3.2:1b`) and stored as one directo
 
 ```sh
 podman run --rm --security-opt label=disable -v ~/.config/flm/models:/flm/models \
-  localhost/flm:1.0.13-1.fc44-hrx0.3.0-7.fc44 pull llama3.2:1b
+  localhost/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45 pull llama3.2:1b
 ```
 
 `NPU_MODELS` (default `~/.config/flm/models`, where `flm` keeps models on the host) names the host directory for `make run` and `make bench/npu`.
