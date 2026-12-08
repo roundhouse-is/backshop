@@ -200,28 +200,38 @@ jobs:
           hrx=$(make -s print-HRX_VERSION)
           xrt=$(make -s print-XRT_VERSION)
 
-          tag="${ENGINE_IN// /-}-$(echo "$SOURCE_REF_IN" | tr '/' '-')"
           stack=()
           if [ "$needs_rocm" = "true" ]; then
-            tag="${tag}-rocm${rocm_ver}-${arch}"
             stack+=("ROCm ${rocm_ver}")
           fi
           case " $engines " in *" llamacpp-vulkan "*|*" loom-vulkan "*)
-            tag="${tag}-mesa${mesa}"
             stack+=("Mesa ${mesa}")
             ;;
           esac
           case " $engines " in *" flm "*|*" flm-xrt "*)
-            tag="${tag}-flm${flm}"
             stack+=("FastFlowLM ${flm}")
             ;;
           esac
-          case " $engines " in *" flm "*) tag="${tag}-hrx${hrx}"; stack+=("hrx ${hrx}") ;; esac
-          case " $engines " in *" flm-xrt "*) tag="${tag}-xrt${xrt}"; stack+=("XRT ${xrt}") ;; esac
+          case " $engines " in *" flm "*) stack+=("hrx ${hrx}") ;; esac
+          case " $engines " in *" flm-xrt "*) stack+=("XRT ${xrt}") ;; esac
           if [ ${#stack[@]} -eq 0 ]; then
             stack+=("libamdf")
           fi
           joined=$(IFS=,; echo "${stack[*]}")
+
+          if [ "$ENGINE_IN" = "all" ]; then
+            release_date=$(date -u +%Y-%m-%d)
+            tag="backshop-${release_date}"
+            release_name="backshop ${release_date} (${joined//,/, })"
+          else
+            tag="${ENGINE_IN// /-}-$(echo "$SOURCE_REF_IN" | tr '/' '-')"
+            [ "$needs_rocm" = "true" ] && tag="${tag}-rocm${rocm_ver}-${arch}"
+            case " $engines " in *" llamacpp-vulkan "*|*" loom-vulkan "*) tag="${tag}-mesa${mesa}" ;; esac
+            case " $engines " in *" flm "*|*" flm-xrt "*) tag="${tag}-flm${flm}" ;; esac
+            case " $engines " in *" flm "*) tag="${tag}-hrx${hrx}" ;; esac
+            case " $engines " in *" flm-xrt "*) tag="${tag}-xrt${xrt}" ;; esac
+            release_name="${ENGINE_IN} ${SOURCE_REF_IN} (${joined//,/, })"
+          fi
           owner=$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
 
           {
@@ -244,7 +254,7 @@ jobs:
             echo "non_rocm_matrix=$(to_json_array "${non_rocm[@]}")"
             echo "rocm_matrix=$(to_json_array "${rocm[@]}")"
             echo "release_tag=$tag"
-            echo "release_name=${ENGINE_IN} ${SOURCE_REF_IN} (${joined//,/, })"
+            echo "release_name=$release_name"
             echo "resolved_rocm=$rocm_ver"
             echo "resolved_targets=$targets"
             echo "resolved_mesa=$mesa"

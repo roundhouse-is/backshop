@@ -168,8 +168,8 @@ flowchart TD
 
 | Pin | Value | Why |
 |---|---|---|
-| `FEDORA_BUILD_BASE` | `registry.fedoraproject.org/fedora:44@sha256:8ade22c0...` | Build toolchain (gcc, glslc, Vulkan headers) fixed by digest |
-| `FEDORA_RUNTIME_BASE` | `registry.fedoraproject.org/fedora-minimal:44@sha256:14650b8f...` | Runtime base fixed by digest |
+| `FEDORA_BUILD_BASE` | `registry.fedoraproject.org/fedora:44@sha256:db992464...` | Build toolchain (gcc, glslc, Vulkan headers) fixed by digest |
+| `FEDORA_RUNTIME_BASE` | `registry.fedoraproject.org/fedora-minimal:44@sha256:108dfab7...` | Runtime base fixed by digest |
 | `MESA_VERSION` | `26.2.7-1.fc44` (the newest signed Fedora 44 Mesa on Koji when pinned) | The RADV driver is part of the result; a Mesa mismatch has caused silent CPU fallback |
 | `MESA_KOJI`, `MESA_SIGNING_KEY` | `https://kojipkgs.fedoraproject.org/packages/mesa`, `6d9f90a6` | Koji keeps every build; the updates repository keeps only the newest |
 
@@ -290,7 +290,7 @@ Two workflows exist.
    - `rocm-engines` runs after `bases` with one parallel matrix leg per ROCm engine (`llamacpp`, `pytorch`, `vllm`, `lucebox`). Each leg pulls `rocm-build` and `rocm-runtime` from GHCR (or builds them locally when `publish_images` is `false`), builds its engine (`llamacpp` builds both `serve` and `bench` plus `make portable-tarball`), pushes to GHCR, and uploads SBOMs and tarballs.
    - Runner setup is shared via `.github/actions/setup-podman`, which frees root disk space, points rootless Podman `graphroot` at `/mnt/containers/storage`, installs `podman`, and logs in to `ghcr.io` with `GITHUB_TOKEN` (`packages: write`).
    - `release` downloads all matrix artifacts and publishes one GitHub Release via `softprops/action-gh-release` (pinned to commit SHA v2.6.2) when `publish_release` is `true`.
-   - Release tag: `<engines>-<ref>[-rocm<ver>-<arch>][-mesa<mesa-ver>][-flm<flm-ver>[-hrx<hrx-ver>][-xrt<xrt-ver>]]`; the release notes list the ROCm version and targets, the Mesa version, the FastFlowLM, hrx, and XRT builds, or any of them.
+   - Release tag: `backshop-YYYY-MM-DD` when `engine=all`, or `<engines>-<ref>[-rocm<ver>-<arch>][-mesa<mesa-ver>][-flm<flm-ver>[-hrx<hrx-ver>][-xrt<xrt-ver>]]` for targeted builds; the release notes list the ROCm version and targets, the Mesa version, the FastFlowLM, hrx, and XRT builds, or any of them.
 
 ```mermaid
 sequenceDiagram
