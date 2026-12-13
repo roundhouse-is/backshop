@@ -1,0 +1,3 @@
+# The build graph, the pins and this file are for humans; no image reads them.
+*.mk
+.containerignore

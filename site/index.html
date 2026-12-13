@@ -222,6 +222,26 @@
           </li>
           <li class="mx-row">
             <div class="mx-engine">
+              <h3>stable-diffusion.cpp</h3>
+              <p>Diffusion image generation and editing (<code>sd-server</code>).</p>
+            </div>
+            <ul class="mx-bays">
+              <li class="mx-cell" data-bay="rocm">
+                <span class="plate-bay">rocm</span>
+                <span class="plate-file"><span class="wordmark-block" aria-hidden="true"></span>sdcpp:rocm&lt;ver&gt;-&lt;arch&gt;-&lt;ref&gt;</span>
+                <span class="plate-make">make sdcpp SDCPP_REF=master</span>
+              </li>
+              <li class="mx-cell" data-bay="vulkan">
+                <span class="plate-bay">vulkan</span>
+                <span class="plate-file"><span class="wordmark-block" aria-hidden="true"></span>sdcpp:vulkan-mesa&lt;mesa-ver&gt;-&lt;ref&gt;</span>
+                <span class="plate-make">make sdcpp BACKEND=vulkan SDCPP_REF=master</span>
+                <span class="plate-scope">Every RDNA generation, and every Vulkan GPU.</span>
+              </li>
+              <li class="mx-cell is-empty" data-bay="npu" aria-hidden="true"></li>
+            </ul>
+          </li>
+          <li class="mx-row">
+            <div class="mx-engine">
               <h3>vLLM</h3>
               <p>De-vendored torch and vLLM stack.</p>
             </div>
@@ -470,6 +490,7 @@ RECIPE_REF     ?= main</pre>
             <span class="root">rocm-build + rocm-runtime</span>
             <ul>
               <li><b>llamacpp</b></li>
+              <li><b>sdcpp</b></li>
               <li><b>lucebox</b></li>
               <li><b>vllm</b></li>
               <li><span class="root">pytorch</span>
@@ -488,6 +509,7 @@ RECIPE_REF     ?= main</pre>
             <span class="root">fedora-minimal</span>
             <ul>
               <li><b>llamacpp</b> <small>Vulkan, with a pinned and signed Mesa build</small></li>
+              <li><b>sdcpp</b> <small>Vulkan, with a pinned and signed Mesa build</small></li>
               <li><b>loom</b> <small>libamdf or Vulkan, from a SHA256-pinned wheel</small></li>
               <li><b>flm</b> <small>NPU, from RPMs checked against a pinned key</small></li>
             </ul>

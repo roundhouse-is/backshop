@@ -42,6 +42,7 @@ include engines/lucebox/lucebox.mk
 include engines/flm/flm.mk
 include engines/loom/loom.mk
 include engines/infinity/infinity.mk
+include engines/sdcpp/sdcpp.mk
 
 # Benchmarks span engines, so they are not an engine's file.
 include mk/bench.mk

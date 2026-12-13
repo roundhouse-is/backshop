@@ -10,6 +10,7 @@ Operational contract and build invariants live in [`AGENTS.md`](AGENTS.md). Arch
 |---|---|---|---|
 | `rocm-build` / `rocm-runtime` | AMD ROCm SDK bases (`gfx1100;gfx1150;gfx1151;gfx1201`) | `make bases` | `ENABLE_CDNA=1`, `ROCM_VERSION=...` |
 | `llamacpp` | AMD ROCm (HIP) or Vulkan (Mesa RADV) | `make llamacpp` | `BACKEND=rocm\|vulkan`, `VARIANT=serve\|bench` |
+| `sdcpp` | `stable-diffusion.cpp` on ROCm (HIP) or Vulkan (Mesa RADV) | `make sdcpp` | `BACKEND=rocm\|vulkan`, `SDCPP_REF=...` |
 | `pytorch` | De-vendored ROCm PyTorch base | `make pytorch` | Go-forward (`3.14`) or stable (`3.13`) |
 | `vllm` | vLLM on `pytorch` / ROCm | `make vllm` | `VLLM_SOURCE=auto\|prebuilt\|source` |
 | `infinity` | Infinity embeddings on `pytorch` | `make infinity` | `INFINITY_VERSION=...` |
@@ -17,7 +18,7 @@ Operational contract and build invariants live in [`AGENTS.md`](AGENTS.md). Arch
 | `loom` | HRX Loom (`libamdf` or Mesa RADV) | `make loom` | `BACKEND=rocm\|vulkan`, `VARIANT=serve\|import` |
 | `flm` | FastFlowLM on AMD XDNA2 NPU | `make flm` | `FLM_RUNTIME=hrx\|xrt` (`make flm/xrt`) |
 
-Media engines (`whisper`, `kokoro`, `sd.cpp`) live in a separate downstream project built on these base images.
+Remaining media engines (`whisper`, `kokoro`) live in a separate downstream project built on these base images.
 
 ## Quick start
 
@@ -43,12 +44,14 @@ make rocm/fetch bases GPU_TARGETS=gfx1201
 
 # 2. ROCm engines
 make llamacpp REF=master
+make sdcpp SDCPP_REF=master
 make pytorch && make infinity
 make vllm
 make lucebox
 
 # 3. Non-ROCm engines (no rocm/fetch or bases needed)
 make llamacpp BACKEND=vulkan REF=b11515
+make sdcpp BACKEND=vulkan SDCPP_REF=master
 make flm
 make loom
 

@@ -4,13 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       engine:
-        description: 'Serving engine to build (llamacpp, llamacpp-vulkan, flm, flm-xrt, vllm, pytorch, infinity, lucebox, loom, loom-vulkan, or all)'
+        description: 'Serving engine to build (llamacpp, llamacpp-vulkan, sdcpp, sdcpp-vulkan, flm, flm-xrt, vllm, pytorch, infinity, lucebox, loom, loom-vulkan, or all)'
         required: true
         default: 'llamacpp'
         type: choice
         options:
           - llamacpp
           - llamacpp-vulkan
+          - sdcpp
+          - sdcpp-vulkan
           - flm
           - flm-xrt
           - vllm
@@ -33,7 +35,7 @@ on:
         required: false
         default: ''
       mesa_version:
-        description: 'Mesa build for llamacpp-vulkan, e.g. 26.2.8-1.fc45 (empty: versions/common.mk default)'
+        description: 'Mesa build for llamacpp-vulkan, sdcpp-vulkan, and loom-vulkan, e.g. 26.2.8-1.fc45 (empty: versions/common.mk default)'
         required: false
         default: ''
       flm_version:
@@ -134,7 +136,7 @@ jobs:
           [ -z "$XRT_VERSION_IN" ] || valid xrt_version "$XRT_VERSION_IN" '[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+'
 
           case "$ENGINE_IN" in
-            all) engines="llamacpp llamacpp-vulkan flm flm-xrt pytorch infinity vllm lucebox loom loom-vulkan" ;;
+            all) engines="llamacpp llamacpp-vulkan sdcpp sdcpp-vulkan flm flm-xrt pytorch infinity vllm lucebox loom loom-vulkan" ;;
             *) engines="$ENGINE_IN" ;;
           esac
 
@@ -146,7 +148,7 @@ jobs:
 
           for e in $engines; do
             case "$e" in
-              llamacpp|vllm|lucebox)
+              llamacpp|sdcpp|vllm|lucebox)
                 needs_rocm=true
                 rocm+=("$e")
                 ;;
@@ -159,7 +161,7 @@ jobs:
                 needs_rocm=true
                 build_infinity=true
                 ;;
-              llamacpp-vulkan|flm|flm-xrt|loom|loom-vulkan)
+              llamacpp-vulkan|sdcpp-vulkan|flm|flm-xrt|loom|loom-vulkan)
                 non_rocm+=("$e")
                 ;;
               *) echo "unknown engine: $e"; exit 1 ;;
@@ -204,7 +206,7 @@ jobs:
           if [ "$needs_rocm" = "true" ]; then
             stack+=("ROCm ${rocm_ver}")
           fi
-          case " $engines " in *" llamacpp-vulkan "*|*" loom-vulkan "*)
+          case " $engines " in *" llamacpp-vulkan "*|*" sdcpp-vulkan "*|*" loom-vulkan "*)
             stack+=("Mesa ${mesa}")
             ;;
           esac
@@ -226,7 +228,7 @@ jobs:
           else
             tag="${ENGINE_IN// /-}-$(echo "$SOURCE_REF_IN" | tr '/' '-')"
             [ "$needs_rocm" = "true" ] && tag="${tag}-rocm${rocm_ver}-${arch}"
-            case " $engines " in *" llamacpp-vulkan "*|*" loom-vulkan "*) tag="${tag}-mesa${mesa}" ;; esac
+            case " $engines " in *" llamacpp-vulkan "*|*" sdcpp-vulkan "*|*" loom-vulkan "*) tag="${tag}-mesa${mesa}" ;; esac
             case " $engines " in *" flm "*|*" flm-xrt "*) tag="${tag}-flm${flm}" ;; esac
             case " $engines " in *" flm "*) tag="${tag}-hrx${hrx}" ;; esac
             case " $engines " in *" flm-xrt "*) tag="${tag}-xrt${xrt}" ;; esac
@@ -350,10 +352,11 @@ jobs:
               make llamacpp BACKEND=vulkan REF="$SOURCE_REF" SBOM=1
               make llamacpp BACKEND=vulkan REF="$SOURCE_REF" VARIANT=bench SBOM=1
               ;;
-            flm)         make flm SBOM=1 ;;
-            flm-xrt)     make flm/xrt SBOM=1 ;;
-            loom)        make loom SBOM=1 ;;
-            loom-vulkan) make loom BACKEND=vulkan SBOM=1 ;;
+            sdcpp-vulkan) make sdcpp BACKEND=vulkan SBOM=1 ;;
+            flm)          make flm SBOM=1 ;;
+            flm-xrt)      make flm/xrt SBOM=1 ;;
+            loom)         make loom SBOM=1 ;;
+            loom-vulkan)  make loom BACKEND=vulkan SBOM=1 ;;
             *) echo "unknown non-rocm engine: $ENGINE_ITEM"; exit 1 ;;
           esac
           if [ "$PUBLISH_IMAGES" = "true" ]; then
@@ -426,6 +429,7 @@ jobs:
               make llamacpp REF="$SOURCE_REF" VARIANT=bench SBOM=1
               make portable-tarball REF="$SOURCE_REF" VARIANT=bench
               ;;
+            sdcpp)   make sdcpp SBOM=1 ;;
             pytorch)
               make pytorch SBOM=1
               if [ "$BUILD_INFINITY" = "true" ]; then
@@ -497,7 +501,7 @@ jobs:
               echo "- **ROCm SDK version**: \`${ROCM_VER}\`"
               echo "- **GPU architectures**: \`${TARGETS}\`"
             fi
-            case " $ENGINES " in *" llamacpp-vulkan "*|*" loom-vulkan "*)
+            case " $ENGINES " in *" llamacpp-vulkan "*|*" sdcpp-vulkan "*|*" loom-vulkan "*)
               echo "- **Mesa (Vulkan, RADV)**: \`${MESA_VER}\`" ;; esac
             case " $ENGINES " in *" flm "*)
               echo "- **FastFlowLM (XDNA2 NPU, hrx, build only)**: \`${FLM_VER}\`, hrx \`${HRX_VER}\`" ;; esac

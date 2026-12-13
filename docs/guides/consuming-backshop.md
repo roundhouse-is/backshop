@@ -8,7 +8,7 @@ tags: [guide, consuming, downstream, engines, bases, registry, extension]
 
 # Consuming backshop Images and Extending the Build
 
-This guide is the contract for anyone building on top of this repository: a media-engine project that layers whisper, Kokoro or sd.cpp onto these images, a fork with its own kernel patches, or a new vendor added once there is hardware to test on.
+This guide is the contract for anyone building on top of this repository: a downstream media-engine project that layers whisper or Kokoro onto these images, a fork with its own kernel patches, or a new vendor added once there is hardware to test on.
 
 ---
 
@@ -26,6 +26,7 @@ The tag encodes the lineage and what the image was built from (see [Version Matr
 | Engine | Tag carries |
 |---|---|
 | `llamacpp` | `rocm<ver>-<arch>` or `vulkan-mesa<mesa>`, the fork (if any), the ref, `-bench` if the bench variant |
+| `sdcpp` | `rocm<ver>-<arch>` or `vulkan-mesa<mesa>`, the fork (if any), and `SDCPP_REF` |
 | `vllm` / `pytorch` | `rocm<ver>-<arch>`, the fork and ref, or `-vllm0.26` |
 | `lucebox` | the source commit, the targets, the fork if any, `-bsa` if enabled |
 | `flm` | `<flm-ver>-hrx<hrx-ver>` (default) or `<flm-ver>-xrt<xrt-ver>` (`FLM_RUNTIME=xrt`) |
