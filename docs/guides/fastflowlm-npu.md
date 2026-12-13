@@ -18,7 +18,7 @@ tags: [guide, npu, xdna2, fastflowlm, amdxdna, memlock, copr]
 | This project | the OCI image from those RPMs on the digest-pinned Fedora bases (`engines/flm/Containerfile.npu`, `make flm`, `make flm/xrt`) | the RPM builds and the Copr key fingerprint, in `versions/amd.mk` |
 | A consumer | nothing; it runs the image | the image by digest |
 
-Media engines (whisper, Kokoro, sd.cpp) are out of scope here. They live in a separate engines project built on these base images.
+Remaining media engines (whisper, Kokoro) are out of scope here. They live in a separate engines project built on these base images. (`stable-diffusion.cpp` builds here via `engines/sdcpp/`.)
 
 ## 2. The Image
 

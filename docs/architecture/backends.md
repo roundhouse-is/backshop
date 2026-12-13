@@ -8,7 +8,7 @@ tags: [architecture, backends, rocm, vulkan, mesa, radv, llamacpp, npu, fastflow
 
 # Backend Build Graph: ROCm, Vulkan and the NPU
 
-llama.cpp is built for two AMD GPU backends. `make llamacpp` takes `BACKEND=rocm` (the default) or `BACKEND=vulkan`; both read the same `REF`, `LLAMACPP_REPO` and `VARIANT`, so the two images of one ref are built from the same source. vLLM and Lucebox are ROCm only. The scope decision is [ADR 0006](../adr/0006-vulkan-backend-and-amd-enablement-scope.md). FastFlowLM for the XDNA2 NPU is described in section 6, and HRX Loom (`BACKEND=rocm|vulkan`) is described in section 7.
+llama.cpp is built for two AMD GPU backends. `make llamacpp` takes `BACKEND=rocm` (the default) or `BACKEND=vulkan`; both read the same `REF`, `LLAMACPP_REPO` and `VARIANT`, so the two images of one ref are built from the same source. `make sdcpp` follows the same dual-backend pattern (`BACKEND=rocm|vulkan`) for `stable-diffusion.cpp`. vLLM and Lucebox are ROCm only. The scope decision is [ADR 0006](../adr/0006-vulkan-backend-and-amd-enablement-scope.md). FastFlowLM for the XDNA2 NPU is described in section 6, and HRX Loom (`BACKEND=rocm|vulkan`) is described in section 7.
 
 ## 1. Build Graph
 
@@ -115,7 +115,7 @@ flowchart TD
 | **Models** | host directory mounted read-only at `/flm/models`; `FLM_MODEL_PATH=/flm` | same model contract |
 | **Tag** | `localhost/flm:<flm-ver>-hrx<hrx-ver>` | `localhost/flm:<flm-ver>-xrt<xrt-ver>` |
 | **Labels** | `org.opencontainers.image.version`, `flm.version`, `hrx.version`, `flm.backend=npu`, `flm.runtime=hrx`, `copr.key-fingerprint` | `org.opencontainers.image.version`, `flm.version`, `xrt.version`, `flm.backend=npu`, `flm.runtime=xrt`, `copr.key-fingerprint` |
-| **Not here** | media engines (whisper, Kokoro, sd.cpp): a separate engines project builds them on these base images | same scope boundary |
+| **Not here** | remaining audio/speech engines (whisper, Kokoro): a separate engines project builds them on these base images (`stable-diffusion.cpp` builds here via `engines/sdcpp/`) | same scope boundary |
 
 ## 7. HRX Loom (`engines/loom/`)
 

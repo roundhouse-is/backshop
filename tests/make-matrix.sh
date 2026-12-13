@@ -29,6 +29,7 @@ unset ROCM_VERSION GPU_TARGETS FAMILY ENABLE_CDNA LUCEBOX_GPU_TARGETS REF VARIAN
   AB_ROCM_IMG AB_VULKAN_IMG AB_UBATCH AB_BENCH_ARGS AB_COOLDOWN AB_DIR \
   FLM_VERSION HRX_VERSION XRT_VERSION FLM_RUNTIME FLM_IMG FLM_TAG NPU_MODELS NPU_DEVICE WITH_VULKAN BENCH_RUNS BENCH_TOKENS BENCH_NPU_DIR PORT \
   LOOM_VERSION LOOM_WHL_URL LOOM_WHL_SHA256 LOOM_VARIANT LOOM_IMG LOOM_DEVICE \
+  SDCPP_REPO SDCPP_REF SD_EXTRA_CMAKE_ARGS SDCPP_IMG \
   INFINITY_VERSION INFINITY_WHL_URL INFINITY_WHL_SHA256 INFINITY_TRANSFORMERS INFINITY_BASE_IMG INFINITY_IMG \
   RECIPES_DIR RECIPE \
   IMAGE_REGISTRY TRITON_CACHE EXTRA_ARGS PODMAN_RUN_ARGS PODMAN_BUILD_ARGS VLLM_WHL
@@ -114,6 +115,7 @@ run_target clean-images 0 IMAGE_REGISTRY=registry.example
 log_has "clean-images follows the registry" "reference=registry.example/rocm-runtime"
 log_has "clean-images covers flm" "reference=registry.example/flm"
 log_has "clean-images covers loom" "reference=registry.example/loom"
+log_has "clean-images covers sdcpp" "reference=registry.example/sdcpp"
 
 echo "== personal overrides (local.mk) =="
 if [ -f local.mk ]; then
@@ -536,6 +538,45 @@ log_has "loom/run vulkan selects vulkan device" "--device=vulkan://0 --model=/mo
 if grep -q -- "/dev/kfd" "$PODMAN_LOG"; then fail "loom/run vulkan has no /dev/kfd"; else pass "loom/run vulkan has no /dev/kfd"; fi
 run_target loom-run 0 MODEL=inkling2
 log_has "loom-run is an alias of loom/run" "--name loom-8090"
+
+echo "== stable-diffusion.cpp (ROCm and Vulkan) =="
+expect_var SDCPP_IMG localhost/sdcpp:rocm10.1.0a20260822-gfx1100-gfx1150-gfx1151-gfx1201-master
+expect_var SDCPP_IMG localhost/sdcpp:rocm10.1.0a20260822-gfx1201-fork-sd.cpp-v1 GPU_TARGETS=gfx1201 SDCPP_REPO=fork/sd.cpp SDCPP_REF=v1
+expect_var SDCPP_IMG localhost/sdcpp:vulkan-mesa26.2.8-1.fc45-master BACKEND=vulkan
+run_target sdcpp 0 GPU_TARGETS=gfx1201 SDCPP_REF=deadbeef
+log_has "sdcpp rocm builds from its own Containerfile and context" "--target serve --tag localhost/sdcpp:rocm10.1.0a20260822-gfx1201-deadbeef.*--file engines/sdcpp/Containerfile.rocm engines/sdcpp$"
+log_has "sdcpp cachebust resolves a bare SHA to itself" "CACHEBUST=deadbeef"
+run_target sdcpp 0 BACKEND=vulkan SDCPP_REF=$sha
+log_has "sdcpp vulkan builds its own Containerfile from its own context" "--file engines/sdcpp/Containerfile.vulkan engines/sdcpp$"
+log_has "sdcpp vulkan build base is pinned by digest" "BUILD_IMAGE=registry.fedoraproject.org/fedora:45@sha256:"
+log_has "sdcpp vulkan runtime base is pinned by digest" "RUNTIME_IMAGE=registry.fedoraproject.org/fedora-minimal:45@sha256:"
+log_has "sdcpp vulkan passes the Mesa pin" "MESA_VERSION=26.2.8-1.fc45"
+log_has "sdcpp vulkan records full commit" "SDCPP_COMMIT=$sha"
+if grep -q -- "rocm" "$PODMAN_LOG"; then fail "sdcpp vulkan needs no ROCm base or arg"; else pass "sdcpp vulkan needs no ROCm base or arg"; fi
+run_target sdcpp/vulkan 0 SDCPP_REF=$sha
+log_has "sdcpp/vulkan alias dispatches vulkan backend" "engines/sdcpp/Containerfile.vulkan"
+run_target sdcpp 2 BACKEND=vulkan SDCPP_REF=master
+out_has "sdcpp vulkan rejects an unresolved ref" "cannot resolve SDCPP_REF"
+run_target sdcpp 0 BACKEND=vulkan SDCPP_REF=master ALLOW_UNRESOLVED=1
+log_has "sdcpp ALLOW_UNRESOLVED labels image unresolved" "SDCPP_COMMIT=unresolved"
+run_target sdcpp 2 BACKEND=vulkan SDCPP_REF=--upload-pack=x
+out_has "sdcpp rejects ref starting with -" "must not start with"
+GIT_OUT="$(printf '1111111111111111111111111111111111111111\trefs/tags/v1.0\n%s\trefs/tags/v1.0^{}' "$sha")" \
+  run_target sdcpp 0 BACKEND=vulkan SDCPP_REF=v1.0
+log_has "sdcpp peels annotated tag to its commit" "SDCPP_COMMIT=$sha"
+run_target sdcpp 2 BACKEND=cuda
+out_has "sdcpp rejects an unknown backend" "BACKEND must be one of"
+run_target sdcpp/run 2
+out_has "sdcpp/run requires MODEL" "MODEL=<path"
+run_target sdcpp/run 0 MODEL=model.gguf 'EXTRA_ARGS=--steps 8' 'PODMAN_RUN_ARGS=--ipc host'
+log_has "sdcpp/run rocm uses shared ROCm flags" "--device /dev/kfd --device /dev/dri --group-add video --group-add render --security-opt seccomp=unconfined --security-opt label=disable"
+log_has "sdcpp/run rocm passes PODMAN_RUN_ARGS before image" "--ipc host localhost/sdcpp:rocm"
+log_has "sdcpp/run rocm sets HIP_VISIBLE_DEVICES and EXTRA_ARGS" "HIP_VISIBLE_DEVICES=0.*-m /models/model.gguf --listen-ip 127.0.0.1 --listen-port 8090 --steps 8"
+run_target sdcpp/run 0 BACKEND=vulkan MODEL=model.gguf MESA_CACHE="$tmp/mesa" SDCPP_IMG=registry.example/sdcpp:vk
+log_has "sdcpp/run vulkan uses render nodes only and SDCPP_IMG override" "--device /dev/dri --group-add keep-groups --security-opt label=disable.*GGML_VK_VISIBLE_DEVICES=0.*registry.example/sdcpp:vk"
+if grep -q -- "/dev/kfd" "$PODMAN_LOG"; then fail "sdcpp/run vulkan has no /dev/kfd"; else pass "sdcpp/run vulkan has no /dev/kfd"; fi
+run_target sdcpp-run 0 MODEL=model.gguf
+log_has "sdcpp-run is an alias of sdcpp/run" "--name sdcpp-master"
 
 echo "== Containerfiles carry no version pins =="
 # Scratch and output directories are gitignored; walking them would fail the

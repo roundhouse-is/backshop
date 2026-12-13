@@ -1,0 +1,126 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# stable-diffusion.cpp (Vulkan, Mesa RADV) on Fedora. No ROCm.
+# Targets: build / mesa / serve. Build through `make sdcpp BACKEND=vulkan`,
+# which passes the digest-pinned bases and the Mesa pin from versions/common.mk.
+# Design rationale: AGENTS.md §6; docs/adr/0006-vulkan-backend-and-amd-enablement-scope.md.
+# ---------------------------------------------------------------------------
+
+ARG BUILD_IMAGE
+ARG RUNTIME_IMAGE
+
+FROM ${BUILD_IMAGE} AS build
+
+RUN --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    dnf install -y --setopt=install_weak_deps=False --nodocs \
+        cmake ninja-build ccache gcc-c++ git \
+        glslc spirv-headers-devel vulkan-loader-devel
+ENV CCACHE_DIR=/ccache \
+    CCACHE_MAXSIZE=10G
+
+ARG SDCPP_REPO=leejet/stable-diffusion.cpp
+RUN repo="${SDCPP_REPO}"; \
+    case "${repo}" in \
+      http://*|https://*|git@*|/*) ;; \
+      *) repo="https://github.com/${repo}.git" ;; \
+    esac; \
+    git clone "${repo}" /src/sdcpp
+
+ARG SDCPP_REF=master
+ARG SD_EXTRA_CMAKE_ARGS=
+WORKDIR /src/sdcpp
+# The Makefile sets CACHEBUST to the ref's current commit, so this fetch
+# reruns only when the ref has moved. SDCPP_COMMIT is that full commit
+# (annotated tags peeled); the checked-out HEAD must equal it, so the revision
+# label below names the source that was built.
+ARG CACHEBUST=0
+ARG SDCPP_COMMIT
+RUN test -n "${SDCPP_COMMIT}" \
+    || { echo "SDCPP_COMMIT is required: build via 'make sdcpp BACKEND=vulkan'" >&2; exit 1; }
+RUN git fetch --tags --end-of-options origin "${SDCPP_REF}" \
+    && git checkout --detach FETCH_HEAD
+RUN head=$(git rev-parse HEAD); echo "${head}" > /src/SDCPP_SHA; cat /src/SDCPP_SHA; \
+    if [ "${SDCPP_COMMIT}" != unresolved ] && [ "${head}" != "${SDCPP_COMMIT}" ]; then \
+      echo "checked out ${head}, but ${SDCPP_REF} resolved to ${SDCPP_COMMIT}: rebuild" >&2; exit 1; \
+    fi
+RUN git submodule update --init --recursive --depth 1
+
+RUN --mount=type=cache,target=/ccache,sharing=locked \
+    cmake -S . -B build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DSD_VULKAN=ON \
+      -DGGML_NATIVE=OFF \
+      -DGGML_BACKEND_DL=OFF \
+      -DBUILD_SHARED_LIBS=OFF \
+      -DSD_BUILD_SHARED_LIBS=OFF \
+      -DSD_BUILD_EXAMPLES=ON \
+      -DSD_SERVER_BUILD_FRONTEND=OFF \
+      -DSD_OPENSSL=OFF \
+      -DSD_WEBP=ON \
+      -DSD_WEBM=OFF \
+      -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+      -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+      ${SD_EXTRA_CMAKE_ARGS} \
+    && cmake --build build --config Release -j"$(nproc)" --target sd-server sd-cli \
+    && ccache --show-stats
+
+# Mesa comes from Koji at the exact build pinned in versions/common.mk.
+FROM ${BUILD_IMAGE} AS mesa
+ARG MESA_VERSION
+ARG MESA_KOJI
+ARG MESA_SIGNING_KEY
+RUN test -n "${MESA_VERSION}" && test -n "${MESA_KOJI}" && test -n "${MESA_SIGNING_KEY}" \
+    || { echo "MESA_VERSION, MESA_KOJI and MESA_SIGNING_KEY are required: build via 'make sdcpp BACKEND=vulkan'" >&2; exit 1; }
+RUN printf '%s' "${MESA_VERSION}" | grep -qxE '[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+' \
+    || { echo "MESA_VERSION=${MESA_VERSION} is not <version>-<release>.fc<N>" >&2; exit 1; }
+RUN printf '%s' "${MESA_SIGNING_KEY}" | grep -qxE '[0-9a-f]{8}' \
+    || { echo "MESA_SIGNING_KEY=${MESA_SIGNING_KEY} is not an 8-digit key id" >&2; exit 1; }
+RUN fc="fc$(rpm -E %fedora)"; \
+    case "${MESA_VERSION}" in *."${fc}") ;; \
+      *) echo "MESA_VERSION=${MESA_VERSION} is not a ${fc} build" >&2; exit 1 ;; \
+    esac; \
+    ver="${MESA_VERSION%-*}"; rel="${MESA_VERSION##*-}"; \
+    mkdir /rpms && cd /rpms \
+    && for p in mesa-vulkan-drivers mesa-filesystem; do \
+         curl -fsSLO "${MESA_KOJI}/${ver}/${rel}/data/signed/${MESA_SIGNING_KEY}/x86_64/${p}-${MESA_VERSION}.x86_64.rpm" || exit 1; \
+       done \
+    && key="/usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-$(rpm -E %fedora)-primary"; \
+    [ -f "$key" ] || key="/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$(rpm -E %fedora)-primary"; \
+    rpmkeys --import "$key"
+RUN n=0; \
+    for f in /rpms/*.rpm; do \
+      n=$((n + 1)); \
+      out=$(rpmkeys -Kv --define '_pkgverify_level all' "${f}") \
+        || { printf '%s\n' "${out}" >&2; echo "${f}: signature check failed" >&2; exit 1; }; \
+      printf '%s\n' "${out}"; \
+      printf '%s\n' "${out}" | grep -qiE "signature, key (id|fingerprint): [0-9a-f]*${MESA_SIGNING_KEY}: OK" \
+        || { echo "${f}: not signed by key ${MESA_SIGNING_KEY}" >&2; exit 1; }; \
+    done; \
+    [ "${n}" -eq 2 ] || { echo "expected 2 Mesa RPMs, found ${n}" >&2; exit 1; }
+
+FROM ${RUNTIME_IMAGE} AS serve
+ARG MESA_VERSION
+RUN --mount=type=bind,from=mesa,source=/rpms,target=/rpms \
+    --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        /rpms/*.rpm vulkan-loader libgomp libstdc++ \
+    && test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' mesa-vulkan-drivers)" = "${MESA_VERSION}" \
+    && test -f /usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+COPY --from=build /src/sdcpp/build/bin/sd-server /usr/local/bin/sd-server
+COPY --from=build /src/sdcpp/build/bin/sd-cli /usr/local/bin/sd-cli
+COPY --from=build /src/SDCPP_SHA /etc/sdcpp-build-sha
+RUN ! ldd /usr/local/bin/sd-server | grep 'not found'
+# RADV only: mesa-vulkan-drivers also ships lavapipe, a CPU Vulkan driver that
+# would otherwise be picked up silently when RADV cannot open the GPU.
+ENV VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/sd-server"]
+CMD ["--help"]
+ARG SDCPP_REF
+ARG SDCPP_COMMIT
+LABEL org.opencontainers.image.title="sdcpp" \
+      org.opencontainers.image.description="stable-diffusion.cpp (Vulkan, Mesa RADV): serve" \
+      org.opencontainers.image.version="${SDCPP_REF}" \
+      org.opencontainers.image.revision="${SDCPP_COMMIT}" \
+      sdcpp.backend="vulkan" \
+      mesa.version="${MESA_VERSION}"

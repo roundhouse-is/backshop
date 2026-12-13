@@ -8,7 +8,7 @@ tags: [architecture, runtimes, llamacpp, vllm, lucebox, trade-offs]
 
 # Inference Runtimes Architecture & Trade-offs
 
-The project supports three specialized runtime containers built upon the shared ROCm SDK base lineage: `llamacpp`, `vllm`, and `lucebox`. `llamacpp` is also built for Vulkan (Mesa RADV) outside that lineage, and `loom` (`engines/loom/`) builds HRX Loom on digest-pinned Fedora bases for AMD GPUs (via bundled `libamdf`, no ROCm SDK) and Vulkan 1.3 (Mesa RADV). `infinity` (`engines/infinity/`) serves text and image embeddings on the torch-only image of the vLLM build. Each runtime represents a distinct operational philosophy regarding kernel dispatch, compiler residency, dependency footprint, and concurrency.
+The project supports specialized runtime containers built upon the shared ROCm SDK base lineage: `llamacpp`, `sdcpp` (`stable-diffusion.cpp`), `vllm`, and `lucebox`. `llamacpp` and `sdcpp` are also built for Vulkan (Mesa RADV) outside that lineage, and `loom` (`engines/loom/`) builds HRX Loom on digest-pinned Fedora bases for AMD GPUs (via bundled `libamdf`, no ROCm SDK) and Vulkan 1.3 (Mesa RADV). `infinity` (`engines/infinity/`) serves text and image embeddings on the torch-only image of the vLLM build. Each runtime represents a distinct operational philosophy regarding kernel dispatch, compiler residency, dependency footprint, and concurrency.
 
 This document details the architectural mechanisms, memory characteristics, and execution trade-offs of each engine.
 
@@ -45,6 +45,13 @@ Lucebox (`Luce-Org/lucebox`, server binary `dflash_server`) is a speculative inf
 - **Kernel Dispatch**: Employs dedicated HIP kernels (`flashprefill_kernels.hip.cu`) compiled with wave-32 execution guarantees for RDNA architectures. Optionally links native Block-Sparse-Attention (BSA) backed by `rocWMMA` sparse FlashAttention kernels (`LUCEBOX_ENABLE_BSA=ON`).
 - **Compiler Residency**: Pure AOT compiled binary. Host compilers and static build artifacts are removed during the multi-stage build.
 - **Performance Characteristics**: Delivers 2.87x to 3.59x decode acceleration and a 45.7% token acceptance rate on discrete RDNA4 (`gfx1201`) hardware without the execution overhead of Python.
+
+### 1.4 stable-diffusion.cpp (`engines/sdcpp/`)
+
+`stable-diffusion.cpp` (`sd-server`, `sd-cli`) provides native AOT image generation and image editing for GGUF diffusion models with zero Python dependencies.
+
+- **Backends**: `BACKEND=rocm` (default, `engines/sdcpp/Containerfile.rocm`) compiles HIP/rocBLAS/hipBLASLt device code (`SD_HIPBLAS=ON`) onto `rocm-build` and ships `sd-server` and `sd-cli` on `rocm-runtime`. `BACKEND=vulkan` (`engines/sdcpp/Containerfile.vulkan`) compiles SPIR-V shaders (`SD_VULKAN=ON`) against Koji-pinned Mesa RADV (`VK_DRIVER_FILES` locked to RADV) on `fedora-minimal:45`.
+- **Socket & Headless Build**: Built with vendored WebP (`SD_WEBP=ON`) and without bundled WebUI frontend (`SD_SERVER_BUILD_FRONTEND=OFF`) or OpenSSL (`SD_OPENSSL=OFF`). Supports native UNIX domain sockets when `--listen-ip` ends in `.sock`.
 
 ---
 
