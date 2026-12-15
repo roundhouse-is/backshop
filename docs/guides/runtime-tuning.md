@@ -238,7 +238,7 @@ These are vLLM behaviours the images carry unchanged. They bite hardest in a lon
 
 A hybrid model (attention layers interleaved with Mamba/SSM layers) caches its recurrent state once per Mamba block. `--mamba-cache-mode align` is the mode vLLM picks while prefix caching is on, and it is what makes block-level prefix reuse possible for those layers. The scheduler aligns prefill chunk ends to `cache_config.block_size`, which `EngineCore` sets to the minimum over the prefix-cacheable KV groups. A speculative drafter that registers a finer prefix-cacheable group drags that minimum below the Mamba block (measured upstream at 64 against a 4544-token block), so chunk ends stop landing on Mamba boundaries, no state is materialised for the boundary the next turn asks for, and the group's retained position no longer coincides with it.
 
-- **Upstream state.** Issue [#68779](https://github.com/vllm-project/vllm/issues/68779) is open (reproduced on v0.34.0), and the fix, pull request [#54076](https://github.com/vllm-project/vllm/pull/54076), has been open since 2026-08-27 with the needs-rebase label. It derives the split grid from the Mamba group's own block size. Nothing has merged, so current upstream carries the defect.
+- **Upstream state.** Issue [#68779](https://github.com/vllm-project/vllm/issues/68779) is open (reproduced on v0.34.0), and the fix, pull request [#54076](https://github.com/vllm-project/vllm/pull/54076), has been open since 2026-08-27 with the needs-rebase label. It derives the split grid from the Mamba group's own block size. Nothing has merged into v0.35.0, so current upstream carries the defect.
 - **Symptom.** Zero cache hits, with no warning. Upstream measured about 127 s to the first token for a 225k-token prompt against about 1.5 s with a hit, so an agent client reaches its request timeout, retries, and the retry re-prefills the same prompt. The session looks hung rather than slow.
 - **Do not use `--prefix-cache-retention-interval` to buy the hits back.** With the misaligned split, a positive interval serves hits from a Mamba state older than the hash claims (measured 1472 tokens behind, with a next-token logprob gap above the cold-against-cold floor). Zero hits is the safer failure.
 - **Workaround until #54076 lands.** Serve that model without `--speculative-config`, so no finer group drags the grid below the Mamba block, or keep the drafter and accept no reuse. Confirm which one you got with 5.3.
@@ -263,9 +263,9 @@ Compiled kernels persist in `TRITON_CACHE_DIR` (`~/.triton/cache` by default), w
 
 On the hybrid configurations of 5.1 the field is not conclusive on its own: cached tokens were reported as 0 for provable hits while the `vllm:prefix_cache_hits_total` counter moved in step with the scheduler's own lookup log. Compare the metric delta as well as the field.
 
-### 5.4 The 0.34 Pin Carries Both Defects
+### 5.4 The 0.35 Pin Carries Both Behaviors
 
-The image's vLLM is v0.34.0 plus #68917, built by this project: AMD's index (`https://rocm.frameworks.amd.com/whl-multi-arch/vllm/`) stops at `vllm-0.32.1.dev0+g5df63a720.d20261119.rocm102`, and v0.34.0 needs torch 2.14.0. The newer pin does not lift either defect: both are still open against upstream 0.34.0, and #54076 has not merged. Build the wheel with `make vllm-wheel`; `make vllm-candidates` is still how a newer AMD wheel and torch pair is checked, and a pair that passes replaces the built wheel.
+The image's vLLM is v0.35.0 (which includes #68917 upstream), built by this project: AMD's index (`https://rocm.frameworks.amd.com/whl-multi-arch/vllm/`) stops at `vllm-0.32.1.dev0+g5df63a720.d20261119.rocm102`, and v0.35.0 needs torch 2.14.0. The newer pin does not lift #68779 or runtime Triton JIT compiles: #54076 has still not merged as of 2026-12-15. Build the wheel with `make vllm-wheel`; `make vllm-candidates` is still how a newer AMD wheel and torch pair is checked, and a pair that passes replaces the built wheel.
 
 ---
 

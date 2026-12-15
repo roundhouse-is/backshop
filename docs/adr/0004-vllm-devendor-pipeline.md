@@ -23,7 +23,7 @@ Decouple the PyTorch and vLLM virtual environments from bundled ROCm meta-packag
 4. Inject `amdsmi` bindings and enforce pre-initialization ordering via `sitecustomize.py`.
 5. Reassert de-vendored ROCm wheels after PyPI dependency resolution to prevent resolver overwrites.
 
-Two further decisions govern the wheels themselves: only torch, torchvision and torchaudio are pinned, with triton and the device wheels resolved from torch's metadata (step 6), and vLLM is installed from a prebuilt wheel only when `engines/vllm/vllm-check.py` accepts it for the pinned torch and `GPU_TARGETS`, otherwise it is compiled from the pinned release (`v0.34.0` plus `68917-decisions-predicate.diff`) (step 7).
+Two further decisions govern the wheels themselves: only torch, torchvision and torchaudio are pinned, with triton and the device wheels resolved from torch's metadata (step 6), and vLLM is installed from a prebuilt wheel only when `engines/vllm/vllm-check.py` accepts it for the pinned torch and `GPU_TARGETS`, otherwise it is compiled from the pinned release (`v0.35.0`, with optional patch `GO_FORWARD_VLLM_PATCH`) (step 7).
 
 ## Status
 
@@ -77,9 +77,9 @@ The build pipeline protects against this by executing a two-pass strategy:
 Only `torch`, `torchvision` and `torchaudio` are pinned in `versions.mk`. `scripts/torch-stack.sh` resolves `triton` and the device wheels from torch's own metadata with `uv pip compile`, drops the bundled ROCm packages (`rocm`, `rocm-sdk-*`), and installs with `--no-deps`. On the go-forward line the Makefile passes `TORCH_DEVICE_EXTRAS=device-<arch>,...` for every GPU target; each extra pulls the per-arch device wheel and its family wheel (`amd-torch-device-gfx110x`, `gfx115x`, `gfx12-0`). `flash-attn` is one pinned pure-Python wheel (`FLASH_ATTN_WHL`, the Triton AMD build) shared by both lines.
 
 ### 7. Prebuilt-or-Compile vLLM
-vLLM v0.34.0 requires `torch==2.14.0` at build time, and AMD publishes no 0.34 wheel (each wheel's native extensions load against exactly one torch series). `make vllm-wheel` compiles `GO_FORWARD_VLLM_REF` (`v0.34.0`) with `GO_FORWARD_VLLM_PATCH` (`68917-decisions-predicate.diff`) into `dist/` in the `wheel-src` stage, and `GO_FORWARD_VLLM_WHL` or a caller's `VLLM_WHL` names a hosted copy.
+vLLM v0.35.0 requires `torch==2.14.0` at build time, and AMD publishes no 0.35 wheel (each wheel's native extensions load against exactly one torch series). `make vllm-wheel` compiles `GO_FORWARD_VLLM_REF` (`v0.35.0`) with any optional `GO_FORWARD_VLLM_PATCH` into `dist/` in the `wheel-src` stage, and `GO_FORWARD_VLLM_WHL` or a caller's `VLLM_WHL` names a hosted copy.
 
-The `closure` stage runs `engines/vllm/vllm-check.py` after importing torch on the target SDK. Every native extension of vllm, flash_attn and aiter must load with `RTLD_NOW`, and every extension carrying HIP device code must include each `GPU_TARGETS` entry. No GPU is needed. `make vllm` (`VLLM_SOURCE=auto`) builds `--target closure` with the supplied prebuilt candidate first; on success it builds the `vllm` stage from the wheel, otherwise it compiles `GO_FORWARD_VLLM_REF` + `GO_FORWARD_VLLM_PATCH` against the pinned torch in `wheel-src`. `VLLM_SOURCE=prebuilt|source` forces one path. `make vllm-candidates` searches for the newest passing wheel and torch pair and prints `versions/amd.mk` pins.
+The `closure` stage runs `engines/vllm/vllm-check.py` after importing torch on the target SDK. Every native extension of vllm, flash_attn and aiter must load with `RTLD_NOW`, and every extension carrying HIP device code must include each `GPU_TARGETS` entry. No GPU is needed. `make vllm` (`VLLM_SOURCE=auto`) builds `--target closure` with the supplied prebuilt candidate first; on success it builds the `vllm` stage from the wheel, otherwise it compiles `GO_FORWARD_VLLM_REF` (plus any `GO_FORWARD_VLLM_PATCH`) against the pinned torch in `wheel-src`. `VLLM_SOURCE=prebuilt|source` forces one path. `make vllm-candidates` searches for the newest passing wheel and torch pair and prints `versions/amd.mk` pins.
 
 ## Consequences
 
