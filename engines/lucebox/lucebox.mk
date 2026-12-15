@@ -1,16 +1,16 @@
-# engines/lucebox/lucebox.mk: the Lucebox (dflash_server) build graph and its
+# engines/lucebox/lucebox.mk: the Lucebox (luce_server) build graph and its
 # upstream pins, beside the Containerfile they configure. This file is the one
 # place to bump the ref; the patch script sits in patches/ next to it.
 
 # --- pins ---------------------------------------------------------------------
 LUCEBOX_REPO       ?= Luce-Org/lucebox
-LUCEBOX_REF        ?= bc881af248de9c03336bb9afa54735d1af5f273f
+LUCEBOX_REF        ?= 06c81872eb8fbbb3273dfabd8cb3086d81e1670d
 LUCEBOX_ENABLE_BSA ?= OFF
 # Relative to the build context, which is this directory.
 LUCEBOX_PATCH      := patches/lucebox.patch.sh
 
 # --- configuration ------------------------------------------------------------
-# Defaults to GPU_TARGETS minus the arches dflash_server cannot build for
+# Defaults to GPU_TARGETS minus the arches luce_server cannot build for
 # (gfx1150: rocWMMA gap; CDNA: wave64), so it always fits the shared base.
 LUCEBOX_REF_TAG     := $(subst /,-,$(LUCEBOX_REF))
 # A fork gets its own slug after the target set, so `LUCEBOX_REPO=me/fork
@@ -30,11 +30,11 @@ CLEAN_REPOS += lucebox
 
 ##@ Lucebox
 
-lucebox: _lucebox-build ## Build Lucebox dflash_server from source: [LUCEBOX_REF=<sha|tag|branch> LUCEBOX_GPU_TARGETS=... LUCEBOX_ENABLE_BSA=ON]
+lucebox: _lucebox-build ## Build Lucebox luce_server from source: [LUCEBOX_REF=<sha|tag|branch> LUCEBOX_GPU_TARGETS=... LUCEBOX_ENABLE_BSA=ON]
 
 _lucebox-build:
 	$(rocm_bases_preflight)
-	@[ -n "$(LUCEBOX_GPU_TARGETS)" ] || { echo "dflash_server supports none of GPU_TARGETS=$(GPU_TARGETS) (unsupported: $(LUCEBOX_UNSUPPORTED))"; exit 2; }
+	@[ -n "$(LUCEBOX_GPU_TARGETS)" ] || { echo "luce_server supports none of GPU_TARGETS=$(GPU_TARGETS) (unsupported: $(LUCEBOX_UNSUPPORTED))"; exit 2; }
 	@[ -z "$(filter-out $(subst ;, ,$(GPU_TARGETS)),$(subst ;, ,$(LUCEBOX_GPU_TARGETS)))" ] || \
 	  { echo "LUCEBOX_GPU_TARGETS=$(LUCEBOX_GPU_TARGETS) must be a subset of the base's GPU_TARGETS=$(GPU_TARGETS)"; exit 2; }
 	$(PODMAN) build \
@@ -54,7 +54,7 @@ _lucebox-build:
 	  --file engines/lucebox/Containerfile.rocm engines/lucebox
 	@echo "built: $(LUCEBOX_IMG)  (ref=$(LUCEBOX_REF), targets=$(LUCEBOX_GPU_TARGETS), bsa=$(LUCEBOX_ENABLE_BSA))"
 	$(call maybe_sbom,$(LUCEBOX_IMG))
-lucebox/run: ## Run dflash_server on the host: MODEL=<rel.gguf> [DRAFT=<rel.gguf>] DEVICE=<hipidx> PORT=<p> [EXTRA_ARGS=... PODMAN_RUN_ARGS=...]
+lucebox/run: ## Run luce_server on the host: MODEL=<rel.gguf> [DRAFT=<rel.gguf>] DEVICE=<hipidx> PORT=<p> [EXTRA_ARGS=... PODMAN_RUN_ARGS=...]
 	@test -n "$(MODEL)" || { echo "MODEL=<path under $(MODELS)> is required"; exit 2; }
 	@echo ">> pin to HIP device $(DEVICE) — VERIFY it is IDLE (rocm-smi) before running <<"
 	$(PODMAN) run --rm -d --name 'lucebox-$(LUCEBOX_REF_TAG)' \
@@ -72,7 +72,7 @@ lucebox/run: ## Run dflash_server on the host: MODEL=<rel.gguf> [DRAFT=<rel.gguf
 
 lucebox-run: lucebox/run
 
-lucebox-pull: ## Pull the published lucebox dflash_server image
+lucebox-pull: ## Pull the published lucebox luce_server image
 	$(PODMAN) pull $(LUCEBOX_IMAGE)
 	@echo "pulled $(LUCEBOX_IMAGE) — see AGENTS.md §5"
 

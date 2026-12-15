@@ -14,7 +14,7 @@ Operational contract and build invariants live in [`AGENTS.md`](AGENTS.md). Arch
 | `pytorch` | De-vendored ROCm PyTorch base | `make pytorch` | Go-forward (`3.14`) or stable (`3.13`) |
 | `vllm` | vLLM on `pytorch` / ROCm | `make vllm` | `VLLM_SOURCE=auto\|prebuilt\|source` |
 | `infinity` | Infinity embeddings on `pytorch` | `make infinity` | `INFINITY_VERSION=...` |
-| `lucebox` | Lucebox (`dflash_server`) on ROCm | `make lucebox` | `LUCEBOX_GPU_TARGETS=...` |
+| `lucebox` | Lucebox (`luce_server`) on ROCm | `make lucebox` | `LUCEBOX_GPU_TARGETS=...` |
 | `loom` | HRX Loom (`libamdf` or Mesa RADV) | `make loom` | `BACKEND=rocm\|vulkan`, `VARIANT=serve\|import` |
 | `flm` | FastFlowLM on AMD XDNA2 NPU | `make flm` | `FLM_RUNTIME=hrx\|xrt` (`make flm/xrt`) |
 

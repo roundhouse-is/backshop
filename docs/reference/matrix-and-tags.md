@@ -55,7 +55,7 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 | `<infinity-ver>` | Pinned `infinity_emb` PyPI release (`INFINITY_VERSION`), Infinity images only | `0.0.80` |
 | `-import` | `VARIANT=import` (`make loom/import`): adds Python and `hrx-loom[hf]` (`loom-fetch`) to the minimal native Loom `serve` image | `-import` |
 | `<fork-owner>-<fork-repo>` | `owner/repo` path of a non-default fork repository (shorthand or any git URL), for llama.cpp, vLLM and lucebox | `charlie12345-ROCmFPX`, `me-lucebox` |
-| `<ref>` | Branch, tag, PR ref or commit SHA | `master`, `b4821`, `bc881af248de9c03336bb9afa54735d1af5f273f` |
+| `<ref>` | Branch, tag, PR ref or commit SHA | `master`, `b4821`, `06c81872eb8fbbb3273dfabd8cb3086d81e1670d` |
 | `-bench` | `VARIANT=bench`: serve binaries plus `llama-bench` and `llama-batched-bench` | `-bench` |
 | `-vllm0.26` | `VLLM_VERSION=0.26` source build of `v0.26.0` | `-vllm0.26` |
 | `-bsa` | `LUCEBOX_ENABLE_BSA=ON` | `-bsa` |
@@ -89,8 +89,8 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 - **`pytorch` (`WITH_VLLM=0`, de-vendored torch stack without vLLM):**
   `localhost/pytorch:rocm10.2.0-gfx1201`
 - **`lucebox`:**
-  `localhost/lucebox:bc881af248de9c03336bb9afa54735d1af5f273f-gfx1100-gfx1151-gfx1201`
-  `localhost/lucebox:bc881af248de9c03336bb9afa54735d1af5f273f-gfx1201-bsa`
+  `localhost/lucebox:06c81872eb8fbbb3273dfabd8cb3086d81e1670d-gfx1100-gfx1151-gfx1201`
+  `localhost/lucebox:06c81872eb8fbbb3273dfabd8cb3086d81e1670d-gfx1201-bsa`
 - **`lucebox` fork (`LUCEBOX_REPO=me/lucebox LUCEBOX_REF=main`) and its BSA lane:**
   `localhost/lucebox:me-lucebox-main-gfx1100-gfx1151-gfx1201`
   `localhost/lucebox:me-lucebox-main-gfx1201-bsa`

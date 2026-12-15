@@ -466,7 +466,7 @@ log_has "vllm-run is an alias of vllm/run" "--name vllm"
 echo "== lucebox targets fit the base =="
 expect_var LUCEBOX_GPU_TARGETS 'gfx1100;gfx1151;gfx1201'
 expect_var LUCEBOX_GPU_TARGETS gfx1201 GPU_TARGETS=gfx1201 ENABLE_CDNA=1
-expect_var LUCEBOX_IMG localhost/lucebox:bc881af248de9c03336bb9afa54735d1af5f273f-gfx1100-gfx1151-gfx1201
+expect_var LUCEBOX_IMG localhost/lucebox:06c81872eb8fbbb3273dfabd8cb3086d81e1670d-gfx1100-gfx1151-gfx1201
 expect_var LUCEBOX_IMG localhost/lucebox:me-fork-main-gfx1100-gfx1151-gfx1201 LUCEBOX_REPO=me/fork LUCEBOX_REF=main
 expect_var LUCEBOX_IMG localhost/lucebox:me-fork-main-gfx1100-gfx1151-gfx1201-bsa LUCEBOX_REPO=me/fork LUCEBOX_REF=main LUCEBOX_ENABLE_BSA=ON
 expect_var LUCEBOX_IMG localhost/lucebox:group-lucebox-fork-main-gfx1201 LUCEBOX_REPO=https://git.example.org/group/lucebox-fork.git LUCEBOX_REF=main GPU_TARGETS=gfx1201

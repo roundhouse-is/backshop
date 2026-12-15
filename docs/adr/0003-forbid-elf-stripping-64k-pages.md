@@ -34,7 +34,7 @@ This prohibition is required due to an incompatibility between modern ROCm link-
    ```text
    llama-server: error while loading shared libraries: librocblas.so.5: ELF load command address/offset not page-aligned
    ```
-   This failure occurs identically across `llama-server`, `python` when executing `import torch`, and `dflash_server`.
+   This failure occurs identically across `llama-server`, `python` when executing `import torch`, and `luce_server`.
 4. **Negligible Storage Recovery**: Inspection of ROCm `.so` files shows that 90% to 95% of their size consists of embedded GPU device code (AMD HSA Code Objects, `.hsaco`) stored in custom ELF notes and text sections. `strip` does not remove these sections because they are marked as allocatable program code. The actual byte reduction achieved by `strip` on ROCm libraries is negligible (less than 1% to 2%), while introducing total binary corruption.
 
 ## Consequences
