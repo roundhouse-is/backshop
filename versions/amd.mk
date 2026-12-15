@@ -73,9 +73,9 @@ GO_FORWARD_SERIES := 7.15 10.%
 # `xrt-base`, `xrt-npu` and `xrt-plugin-amdxdna` when `FLM_RUNTIME=xrt`). All
 # versions may name any fc45 build that is still in the Copr repository.
 # --------------------------------------------------------------------------
-FLM_VERSION      ?= 1.0.13-1.fc45
-HRX_VERSION      ?= 0.3.0-7.fc45
-XRT_VERSION      ?= 2.27.44-1.fc45
+FLM_VERSION      ?= 1.0.15-1.fc45
+HRX_VERSION      ?= 0.3.0-8.fc45
+XRT_VERSION      ?= 2.28.58-1.fc45
 COPR_URL         := https://download.copr.fedorainfracloud.org/results/abn/amd-npu
 COPR_KEY_URL     := $(COPR_URL)/pubkey.gpg
 # Full fingerprint of the Copr project key (not the short id Koji uses for Mesa).
