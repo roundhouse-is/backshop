@@ -1,7 +1,7 @@
 ---
 type: Decision
 title: "ADR 0005: From-Source Lucebox Build for RDNA4 (gfx1201)"
-description: Compile Lucebox dflash_server from source against the shared ROCm base lineage with targeted HIP patches to enable speculative block diffusion decoding on RDNA4 (gfx1201).
+description: Compile Lucebox luce_server from source against the shared ROCm base lineage with targeted HIP build configuration to enable speculative block diffusion decoding on RDNA4 (gfx1201).
 status: stable
 tags: [adr, lucebox, dflash, gfx1201, rdna4, patches, speculative-decoding]
 ---
@@ -10,7 +10,7 @@ tags: [adr, lucebox, dflash, gfx1201, rdna4, patches, speculative-decoding]
 
 ## Context
 
-Lucebox (`dflash_server`) provides high-performance speculative block diffusion decoding for accelerated large language model inference.
+Lucebox (`luce_server`, formerly `dflash_server`) provides high-performance speculative block diffusion decoding for accelerated large language model inference.
 
 The upstream project publishes pre-built ROCm container images (`ghcr.io/luce-org/lucebox-hub:rocm`). However, upstream image inspection reveals significant limitations:
 1. Upstream images compile GPU kernels strictly targeting `gfx1100` (Radeon RX 7900 series) and `gfx1151` (Strix Halo APU).
@@ -20,14 +20,14 @@ The upstream project publishes pre-built ROCm container images (`ghcr.io/luce-or
 
 ## Decision
 
-Build `dflash_server` directly from source inside `Containerfile.lucebox`, extending the shared `rocm-build` lineage, targeting the `GPU_TARGETS` the base was built for, minus targets the engine does not support (default `gfx1100;gfx1151;gfx1201`), and applying three build patches:
-1. Gate the wavefront size assertion on `__HIP_DEVICE_COMPILE__` to eliminate host-pass compilation errors.
-2. Force `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` to allow linking static support libraries into executable targets.
+Build `luce_server` directly from source inside `engines/lucebox/Containerfile.rocm`, extending the shared `rocm-build` lineage, targeting the `GPU_TARGETS` the base was built for, minus targets the engine does not support (default `gfx1100;gfx1151;gfx1201`), and applying three build fixes:
+1. Keep an idempotent wavefront size guard patch for older commits while upstream now gates it on `__HIP_DEVICE_COMPILE__` to eliminate host-pass compilation errors.
+2. Force `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` to allow linking static support libraries into executable targets, and configure with the canonical `LUCE_*` CMake options (since upstream's legacy `DFLASH27B_*` shim omits `ENABLE_BSA`).
 3. Exclude `gfx1150` from default targets due to a `rocWMMA 2.0.0` architecture gap, and support an optional Block-Sparse-Attention (BSA) build lane backed by native `rocWMMA` sparse FlashAttention kernels (`LUCEBOX_ENABLE_BSA=ON`).
 
 ## Status
 
-Accepted. Enforced in `Containerfile.lucebox` and `recipes/lucebox.patch.sh` (the recipe in `recipes/lucebox.mk` supplies the repo, ref and patch script) and documented in `AGENTS.md §5`.
+Accepted. Enforced in `engines/lucebox/Containerfile.rocm`, `engines/lucebox/lucebox.mk`, and `engines/lucebox/patches/lucebox.patch.sh`.
 
 ## Rationale & Upstream Build Blockers Resolved
 
@@ -45,18 +45,18 @@ When compiling HIP source files, Clang executes two distinct passes:
 - **Host Pass**: Compiles CPU host code. On the host pass, `__AMDGCN_WAVEFRONT_SIZE__` defaults to 64 (the legacy AMD wavefront default).
 
 Because the upstream preprocessor check was not gated on device compilation, Clang evaluated the condition during the host pass, saw `__AMDGCN_WAVEFRONT_SIZE__ == 64`, and triggered the `#error` aborting compilation.
-**Fix**: The assertion is patched via `sed` in `recipes/lucebox.patch.sh`, run by the build stage to evaluate only during device compilation:
+**Fix**: Upstream now gates the check on `__HIP_DEVICE_COMPILE__` directly. `engines/lucebox/patches/lucebox.patch.sh` checks whether `__HIP_DEVICE_COMPILE__` is already present (exiting cleanly as a no-op when so) and keeps the `sed` rewrite for older commits:
 ```cpp
 #if defined(__HIP_DEVICE_COMPILE__) && defined(__AMDGCN_WAVEFRONT_SIZE__) && (__AMDGCN_WAVEFRONT_SIZE__ != 32)
 ```
 
-### 2. Static Library Missing Position-Independent Code (`-fPIC`)
-The CMake build system compiles an intermediate static library, `dflash_common`. On modern Linux distributions (Fedora 44), executables are built as Position-Independent Executables (PIE) by default.
-When the LLVM linker (`ld.lld`) attempted to link non-PIC object files from `dflash_common.a` into the PIE executable `dflash_server`, it failed with relocation errors against read-only segments:
+### 2. Static Library Missing Position-Independent Code (`-fPIC`) and `LUCE_*` Rename
+The CMake build system compiles an intermediate static library (`luce_common`, formerly `dflash_common`). On modern Linux distributions (Fedora 44/45), executables are built as Position-Independent Executables (PIE) by default.
+When the LLVM linker (`ld.lld`) attempted to link non-PIC object files from `luce_common.a` / `dflash_common.a` into the PIE executable `luce_server` (formerly `dflash_server`), it failed with relocation errors against read-only segments:
 ```text
 ld.lld: error: relocation R_X86_64_32S cannot be used against local symbol; recompile with -fPIC
 ```
-**Fix**: CMake configuration enforces `-DCMAKE_POSITION_INDEPENDENT_CODE=ON`, ensuring all static archives are compiled with `-fPIC`.
+**Fix**: CMake configuration enforces `-DCMAKE_POSITION_INDEPENDENT_CODE=ON`, ensuring all static archives are compiled with `-fPIC`, and uses the canonical `LUCE_*` options (`-DLUCE_GPU_BACKEND=hip`, `-DLUCE_HIP_ARCHITECTURES`, `-DLUCE_HIP_SM80_EQUIV=ON`, `-DLUCE_FA_ALL_QUANTS=OFF`, `-DLUCE_ENABLE_BSA`, `-DLUCE_TESTS=OFF`) plus `/etc/ld.so.conf.d/lucebox-ggml.conf` for the `ggml-hip` shared libraries and `share/` runtime assets (`status.html`, `share/deepseek41/`, `share/model_cards/`).
 
 ### 3. rocWMMA Architecture Gap and Native BSA Lane
 Upstream Block-Sparse-Attention (BSA) features were initially designed around CUDA and CUTLASS headers. On AMD hardware, sparse FlashAttention is implemented via `rocWMMA`.

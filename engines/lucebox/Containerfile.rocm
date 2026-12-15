@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 # ---------------------------------------------------------------------------
-# Lucebox dflash_server (HIP, multi-arch RDNA on TheRock SDK base).
-#   build stage FROM rocm-build: compiles static dflash_common + dflash_server
-#   serve stage FROM rocm-runtime: production dflash_server + shared libs
+# Lucebox luce_server (HIP, multi-arch RDNA on TheRock SDK base).
+#   build stage FROM rocm-build: compiles static luce_common + luce_server
+#   serve stage FROM rocm-runtime: production luce_server + shared libs
 # Build through `make lucebox`; engines/lucebox/lucebox.mk supplies the repo,
 # ref, BSA switch and patch script.
 #
@@ -47,7 +47,7 @@ ARG PATCH_SCRIPT
 COPY ${PATCH_SCRIPT} /tmp/lucebox.patch.sh
 RUN sh /tmp/lucebox.patch.sh
 
-# Build dflash_server with -fPIC on TheRock SDK (AGENTS.md section 5, blocker 2).
+# Build luce_server with -fPIC on TheRock SDK (docs/adr/0005, blocker 2).
 RUN --mount=type=cache,target=/ccache,sharing=locked \
     set -o pipefail; \
     cmake -S server -B server/build -G Ninja \
@@ -55,17 +55,19 @@ RUN --mount=type=cache,target=/ccache,sharing=locked \
       -DCMAKE_HIP_COMPILER="${ROCM_PATH}/bin/amdclang++" \
       -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
       -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-      -DDFLASH27B_GPU_BACKEND=hip \
-      -DDFLASH27B_HIP_ARCHITECTURES="${GPU_TARGETS}" \
-      -DDFLASH27B_HIP_SM80_EQUIV=ON \
-      -DDFLASH27B_FA_ALL_QUANTS=OFF \
-      -DDFLASH27B_ENABLE_BSA=${ENABLE_BSA} \
+      -DLUCE_GPU_BACKEND=hip \
+      -DLUCE_HIP_ARCHITECTURES="${GPU_TARGETS}" \
+      -DLUCE_HIP_SM80_EQUIV=ON \
+      -DLUCE_FA_ALL_QUANTS=OFF \
+      -DLUCE_ENABLE_BSA=${ENABLE_BSA} \
+      -DLUCE_TESTS=OFF \
       -DGGML_NATIVE=OFF \
       -DROCM_PATH="${ROCM_PATH}" \
+      -DCMAKE_C_COMPILER_LAUNCHER=ccache \
       -DCMAKE_HIP_COMPILER_LAUNCHER=ccache \
       -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
       2>&1 | tee /src/cmake-configure.log \
-    && cmake --build server/build --config Release -j"$(nproc)" --target dflash_server \
+    && cmake --build server/build --config Release -j"$(nproc)" --target luce_server \
     && ccache --show-stats
 
 RUN if [ "${ENABLE_BSA}" = "ON" ]; then \
@@ -74,18 +76,19 @@ RUN if [ "${ENABLE_BSA}" = "ON" ]; then \
         grep -i "BSA" /src/cmake-configure.log >&2; \
         exit 1; \
       fi; \
-      nm -D server/build/dflash_server 2>/dev/null | grep -q launch_bsa_sparse_flash_forward_bf16 \
-        || nm server/build/dflash_server 2>/dev/null | grep -q launch_bsa_sparse_flash_forward_bf16 \
-        || (echo "ERROR: ENABLE_BSA=ON but launch_bsa_sparse_flash_forward_bf16 not found in dflash_server - BSA did not link in." >&2 && exit 1); \
-      echo "BSA verification: launch_bsa_sparse_flash_forward_bf16 present in dflash_server."; \
+      nm -D server/build/luce_server 2>/dev/null | grep -q launch_bsa_sparse_flash_forward_bf16 \
+        || nm server/build/luce_server 2>/dev/null | grep -q launch_bsa_sparse_flash_forward_bf16 \
+        || (echo "ERROR: ENABLE_BSA=ON but launch_bsa_sparse_flash_forward_bf16 not found in luce_server - BSA did not link in." >&2 && exit 1); \
+      echo "BSA verification: launch_bsa_sparse_flash_forward_bf16 present in luce_server."; \
     else \
       echo "BSA verification skipped (ENABLE_BSA=${ENABLE_BSA})."; \
     fi
 RUN echo "${ENABLE_BSA}" > /src/LUCEBOX_ENABLE_BSA
 
-# Prune build tree to binary + required ggml shared libs.
+# Prune build tree to binary, shared assets, and required ggml shared libs.
 RUN cd server/build \
-    && find . -mindepth 1 -maxdepth 1 ! -name dflash_server ! -name deps -exec rm -rf {} + \
+    && if [ -d /src/lucebox/share/model_cards ]; then mkdir -p share && cp -a /src/lucebox/share/model_cards share/; fi \
+    && find . -mindepth 1 -maxdepth 1 ! -name luce_server ! -name deps ! -name share -exec rm -rf {} + \
     && find deps -mindepth 1 -type f ! -name 'lib*.so*' -delete \
     && find deps -depth -type d -empty -delete
 
@@ -95,12 +98,19 @@ COPY --from=build /src/lucebox/server/build /opt/lucebox/server/build
 COPY --from=build /src/LUCEBOX_SHA /etc/lucebox-build-sha
 COPY --from=build /src/LUCEBOX_ENABLE_BSA /etc/lucebox-enable-bsa
 
-RUN ldconfig && test -x /opt/lucebox/server/build/dflash_server
+RUN printf '%s\n%s\n' \
+      /opt/lucebox/server/build/deps/llama.cpp/ggml/src \
+      /opt/lucebox/server/build/deps/llama.cpp/ggml/src/ggml-hip \
+      > /etc/ld.so.conf.d/lucebox-ggml.conf \
+    && ldconfig \
+    && test -x /opt/lucebox/server/build/luce_server \
+    && out="$(ldd /opt/lucebox/server/build/luce_server)" \
+    && ! printf '%s\n' "$out" | grep -q "not found"
 
 EXPOSE 8080
-ENTRYPOINT ["/opt/lucebox/server/build/dflash_server"]
+ENTRYPOINT ["/opt/lucebox/server/build/luce_server"]
 CMD ["--help"]
 ARG ENABLE_BSA=OFF
 LABEL org.opencontainers.image.title="lucebox" \
-      org.opencontainers.image.description="Lucebox dflash_server (HIP, TheRock SDK base): built from source for RDNA, including gfx1201" \
+      org.opencontainers.image.description="Lucebox luce_server (HIP, TheRock SDK base): built from source for RDNA, including gfx1201" \
       com.lucebox.enable-bsa="${ENABLE_BSA}"

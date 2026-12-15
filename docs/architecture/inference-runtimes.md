@@ -39,7 +39,7 @@ This document details the architectural mechanisms, memory characteristics, and 
 
 ### 1.3 lucebox (`engines/lucebox/Containerfile.rocm`)
 
-Lucebox (`Luce-Org/lucebox`, server binary `dflash_server`) is a speculative inference server for consumer GPUs. DFlash, one of its optimizations, is a block diffusion decoding method that accelerates autoregressive model inference via draft-free speculative token prediction. It builds as the `lucebox` engine (`engines/lucebox/`).
+Lucebox (`Luce-Org/lucebox`, server binary `luce_server`, formerly `dflash_server`) is a speculative inference server for consumer GPUs. DFlash, one of its optimizations, is a block diffusion decoding method that accelerates autoregressive model inference via draft-free speculative token prediction. It builds as the `lucebox` engine (`engines/lucebox/`).
 
 - **Execution Model**: Native C++ server built from source, combining vendored GGML foundations with specialized HIP diffusion prefill and decode kernels.
 - **Kernel Dispatch**: Employs dedicated HIP kernels (`flashprefill_kernels.hip.cu`) compiled with wave-32 execution guarantees for RDNA architectures. Optionally links native Block-Sparse-Attention (BSA) backed by `rocWMMA` sparse FlashAttention kernels (`LUCEBOX_ENABLE_BSA=ON`).

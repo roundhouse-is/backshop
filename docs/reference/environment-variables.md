@@ -58,7 +58,7 @@ A gitignored `local.mk` in the repository root is read before `versions/` when i
 | `VLLM_WHL` | empty | `vllm` | URL of a built vLLM wheel to install instead of compiling. Build one with `make vllm-wheel`; a hosted copy can be pinned here or in `local.mk` (`GO_FORWARD_VLLM_WHL`), and `auto` still runs the ABI and device-code check on it. |
 | `WITH_VLLM` | `1` | `vllm` | `0` skips vLLM and produces the de-vendored torch-only image, named `pytorch` instead of `vllm`. |
 | `LUCEBOX_REPO` / `LUCEBOX_REF` | `Luce-Org/lucebox` / the commit in `engines/lucebox/lucebox.mk` | `lucebox` | Repository (`owner/repo` or any git URL) and commit SHA, tag or branch. A non-default repository adds its `<owner>-<repo>` slug before the ref (`lucebox:<slug>-<ref>-<arch>`), so a fork at `main` never overwrites the upstream tag. |
-| `LUCEBOX_GPU_TARGETS` | `GPU_TARGETS` minus `gfx1150` and the CDNA targets (default result `gfx1100;gfx1151;gfx1201`) | `lucebox` | Targets for `dflash_server`. An explicit value must be a subset of `GPU_TARGETS`, because lucebox builds on that base. `gfx1150` is excluded by the rocWMMA 2.0.0 header gap, CDNA by wave64. |
+| `LUCEBOX_GPU_TARGETS` | `GPU_TARGETS` minus `gfx1150` and the CDNA targets (default result `gfx1100;gfx1151;gfx1201`) | `lucebox` | Targets for `luce_server`. An explicit value must be a subset of `GPU_TARGETS`, because lucebox builds on that base. `gfx1150` is excluded by the rocWMMA 2.0.0 header gap, CDNA by wave64. |
 | `LUCEBOX_ENABLE_BSA` | `OFF` | `lucebox` | `ON` builds block-sparse attention backed by rocWMMA sparse flash-attention kernels (build arg `ENABLE_BSA`, tag suffix `-bsa`). |
 | `FEDORA_VERSION` | `45` | All | Fedora-minimal release used by every base and venv-build stage. |
 | `TRITON_CACHE` | `.cache/triton` under the repository | `vllm/run` (`vllm-run`) | Host directory mounted at `/root/.triton/cache` (no `:z`: the run already passes `--security-opt label=disable`). A make variable, not a container `ENV`. |
@@ -67,7 +67,7 @@ A gitignored `local.mk` in the repository root is read before `versions/` when i
 | `PODMAN_BUILD_ARGS` | empty | Every build target (`rocm-build`, `rocm-runtime`, `llamacpp` both backends, `flm`, `vllm`, `lucebox`) | Appended to the `podman build` invocation, so anything podman accepts can be passed without editing the graph: `PODMAN_BUILD_ARGS='--network host --pull never'`. Splits on spaces. |
 | `PODMAN_RUN_ARGS` | empty | `<engine>/run`, `shell` | Appended to the `podman run` invocation, before the image name, for example `--ipc host` or an extra `-v`. Splits on spaces. |
 | `EXTRA_ARGS` | empty | `<engine>/run` | Appended to the server command line after the image name, for example `EXTRA_ARGS='--alias qwen --no-webui'`. Splits on spaces. |
-| `PORT` | `8090` | `run`, `llamacpp/run`, `sdcpp/run`, `vllm/run`, `lucebox/run`, `flm/run`, `bench/npu` | Port the server binds on `127.0.0.1` (`--port` for llama-server, vLLM, dflash_server and `flm serve`; `--listen-port` for `sd-server`). |
+| `PORT` | `8090` | `run`, `llamacpp/run`, `sdcpp/run`, `vllm/run`, `lucebox/run`, `flm/run`, `bench/npu` | Port the server binds on `127.0.0.1` (`--port` for llama-server, vLLM, luce_server and `flm serve`; `--listen-port` for `sd-server`). |
 | `IMG` | per target | `run`/`llamacpp/run`, `shell`, `sbom` | Image to run, inspect or scan. `shell` defaults it to `BUILD_IMAGE` (the toolchain base); the run targets default it to the engine's tag. A command-line `IMG=` always wins. |
 
 ### 1.2 Build Arguments (`ARG`)
