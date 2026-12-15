@@ -4,26 +4,26 @@
 # bases alias the Fedora digests pinned there.
 #
 # Two torch lines exist because the torch wheel ABI crossed CPython minors:
-#   go-forward  whl-multi-arch nightlies, cp314, one wheel set for every arch
+#   go-forward  whl-next multi-arch, cp314, one wheel set for every arch
 #   stable      per-family legacy index,  cp313, one GPU family per image
 # See AGENTS.md §3.12.
 
 # --------------------------------------------------------------------------
-# Go-forward line (ROCm nightly, whl-multi-arch index).
+# Go-forward line (ROCm 10.2.0 GA, stable whl-next multi-arch index).
 # Only torch, torchvision and torchaudio are pinned; engines/vllm/torch-stack.sh
 # resolves triton and the per-target device wheels from torch's metadata.
 # --------------------------------------------------------------------------
-GO_FORWARD_VER   := 10.1.0a20260822
+GO_FORWARD_VER   := 10.2.0
 GO_FORWARD_PY    := 3.14
-# The ROCm nightly the torch wheels were built against. Keep it equal to
+# The ROCm release the torch wheels were built against. Keep it equal to
 # GO_FORWARD_VER; the torch targets warn when ROCM_VERSION differs.
-GO_FORWARD_TORCH_ROCM  := 10.1.0a20260822
+GO_FORWARD_TORCH_ROCM  := 10.2.0
 # torch is the series the prebuilt vLLM wheel below was compiled against
 # (vLLM extensions only load against that torch ABI).
 GO_FORWARD_TORCH       := 2.14.0+rocm$(GO_FORWARD_TORCH_ROCM)
-GO_FORWARD_TORCHVISION := 0.29.0a0+rocm$(GO_FORWARD_TORCH_ROCM)
+GO_FORWARD_TORCHVISION := 0.29.0+rocm$(GO_FORWARD_TORCH_ROCM)
 GO_FORWARD_TORCHAUDIO  := 2.11.0.3+rocm$(GO_FORWARD_TORCH_ROCM)
-GO_FORWARD_INDEX       := https://rocm.nightlies.amd.com/whl-multi-arch/
+GO_FORWARD_INDEX       := https://stable.repo.amd.com/rocm/whl-next/
 GO_FORWARD_FRAMEWORKS  := https://rocm.frameworks.amd.com/whl-multi-arch/vllm
 # vLLM source of truth: the release `make vllm` compiles when no wheel is
 # supplied, plus the patch applied on top of it. v0.34.0 (2026-11-16) requires

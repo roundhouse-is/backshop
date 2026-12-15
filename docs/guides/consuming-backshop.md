@@ -18,7 +18,7 @@ Every image is named `<registry>/<engine>:<tag>`. The registry defaults to `loca
 
 ```sh
 make llamacpp REF=master GPU_TARGETS=gfx1201 IMAGE_REGISTRY=registry.example
-# registry.example/llamacpp:rocm10.1.0a20260822-gfx1201-master
+# registry.example/llamacpp:rocm10.2.0-gfx1201-master
 ```
 
 The tag encodes the lineage and what the image was built from (see [Version Matrix & Container Tag Specification](../reference/matrix-and-tags.md)):
@@ -41,7 +41,7 @@ RUN dnf -y install gcc-c++ cmake && dnf clean all
 COPY . /src
 RUN cmake -S /src -B /src/build && cmake --build /src/build
 
-FROM localhost/llamacpp:rocm10.1.0a20260822-gfx1201-master
+FROM localhost/llamacpp:rocm10.2.0-gfx1201-master
 COPY --from=build /src/build/whisper-server /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/whisper-server"]
 ```
@@ -55,7 +55,7 @@ FROM localhost/llamacpp@sha256:<digest>
 For the exact digest of an image you built:
 
 ```sh
-podman inspect --format '{{.Digest}}' localhost/llamacpp:rocm10.1.0a20260822-gfx1201-master
+podman inspect --format '{{.Digest}}' localhost/llamacpp:rocm10.2.0-gfx1201-master
 ```
 
 ---
@@ -71,8 +71,8 @@ The ROCm engines are thin. If you are building a ROCm application, start from th
 | `localhost/pytorch:rocm<ver>-<arch>` | ship Python/PyTorch workloads on the de-vendored torch stack and Triton JIT runtime (built via `make pytorch` or `make vllm WITH_VLLM=0`, venv at `/opt/pytorch-venv`) |
 
 ```dockerfile
-ARG BUILD_IMAGE=localhost/rocm-build:10.1.0a20260822-gfx1201
-ARG RUNTIME_IMAGE=localhost/rocm-runtime:10.1.0a20260822-gfx1201
+ARG BUILD_IMAGE=localhost/rocm-build:10.2.0-gfx1201
+ARG RUNTIME_IMAGE=localhost/rocm-runtime:10.2.0-gfx1201
 
 FROM ${BUILD_IMAGE} AS build
 COPY . /src
@@ -90,7 +90,7 @@ Two rules make that work:
 For Python/PyTorch workloads (such as Kokoro, Whisper, or custom PyTorch services), build `make pytorch GPU_TARGETS=gfx1201` and layer your packages onto `/opt/pytorch-venv`:
 
 ```dockerfile
-FROM localhost/pytorch:rocm10.1.0a20260822-gfx1201
+FROM localhost/pytorch:rocm10.2.0-gfx1201
 RUN /opt/pytorch-venv/bin/pip install --no-cache-dir your-package
 ENTRYPOINT ["/opt/pytorch-venv/bin/python", "-m", "your_service"]
 ```
@@ -99,7 +99,7 @@ The base tag is a parseable contract, and so is the label. Both bases carry `amd
 
 ```sh
 podman inspect --format '{{index .Config.Labels "amd.gpu-targets"}}' \
-  localhost/rocm-runtime:10.1.0a20260822-gfx1201
+  localhost/rocm-runtime:10.2.0-gfx1201
 # gfx1201
 ```
 
@@ -114,8 +114,8 @@ Each engine directory is its own build context and holds the files its build rea
 ```sh
 make bases                                        # once: rocm-build and rocm-runtime
 podman build --file engines/llamacpp/Containerfile.rocm \
-  --build-arg BUILD_IMAGE=localhost/rocm-build:10.1.0a20260822-gfx1201 \
-  --build-arg RUNTIME_IMAGE=localhost/rocm-runtime:10.1.0a20260822-gfx1201 \
+  --build-arg BUILD_IMAGE=localhost/rocm-build:10.2.0-gfx1201 \
+  --build-arg RUNTIME_IMAGE=localhost/rocm-runtime:10.2.0-gfx1201 \
   --build-arg GPU_TARGETS=gfx1201 \
   --build-arg LLAMACPP_REPO=ggml-org/llama.cpp \
   --build-arg LLAMACPP_REF=master \

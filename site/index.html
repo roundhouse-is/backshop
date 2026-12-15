@@ -361,7 +361,7 @@
             <p>The ROCm SDK to compile against: headers, <code>amdclang++</code>, CMake configs, host toolchain.</p>
           </div>
           <div class="plate">
-            <span class="plate-make">podman pull ghcr.io/roundhouse-is/rocm-build:10.1.0a20260822-gfx1201</span>
+            <span class="plate-make">podman pull ghcr.io/roundhouse-is/rocm-build:10.2.0-gfx1201</span>
             <span class="plate-make">make bases</span>
           </div>
         </li>
@@ -371,7 +371,7 @@
             <p>The slim runtime to ship on, with comgr, the rocBLAS and hipBLASLt kernels and device code for the targeted GPUs.</p>
           </div>
           <div class="plate">
-            <span class="plate-make">podman pull ghcr.io/roundhouse-is/rocm-runtime:10.1.0a20260822-gfx1201</span>
+            <span class="plate-make">podman pull ghcr.io/roundhouse-is/rocm-runtime:10.2.0-gfx1201</span>
             <span class="plate-make">make bases</span>
           </div>
         </li>
@@ -381,7 +381,7 @@
             <p>The de-vendored torch stack and Triton JIT runtime, in a venv at <code>/opt/pytorch-venv</code>.</p>
           </div>
           <div class="plate">
-            <span class="plate-make">podman pull ghcr.io/roundhouse-is/pytorch:rocm10.1.0a20260822-gfx1201</span>
+            <span class="plate-make">podman pull ghcr.io/roundhouse-is/pytorch:rocm10.2.0-gfx1201</span>
             <span class="plate-make">make pytorch</span>
           </div>
         </li>
@@ -402,8 +402,8 @@
             <p>Compile <code>FROM</code> the build base, ship <code>FROM</code> the runtime base. Pin by digest in production.</p>
           </div>
           <figure class="terminal" aria-label="A Containerfile built on the bases">
-<pre tabindex="0"><span class="t-cmd">ARG</span> BUILD_IMAGE=ghcr.io/roundhouse-is/rocm-build:10.1.0a20260822-gfx1201
-<span class="t-cmd">ARG</span> RUNTIME_IMAGE=ghcr.io/roundhouse-is/rocm-runtime:10.1.0a20260822-gfx1201
+<pre tabindex="0"><span class="t-cmd">ARG</span> BUILD_IMAGE=ghcr.io/roundhouse-is/rocm-build:10.2.0-gfx1201
+<span class="t-cmd">ARG</span> RUNTIME_IMAGE=ghcr.io/roundhouse-is/rocm-runtime:10.2.0-gfx1201
 
 <span class="t-cmd">FROM</span> <span class="t-out">${BUILD_IMAGE}</span> AS build
 <span class="t-cmd">COPY</span> . /src
@@ -456,13 +456,13 @@ RECIPE_REF     ?= main</pre>
             <p>Images are published under <code>ghcr.io/roundhouse-is/</code>. The tag carries the ROCm version and GPU targets, or the Mesa build, then the engine ref. <a href="docs/reference/matrix-and-tags.html#1-container-image-tag-syntax">Tag specification</a></p>
           </div>
           <figure class="terminal terminal-wrap" aria-label="Pulling and running a published image">
-<pre tabindex="0"><span class="t-prompt">$ </span><span class="t-cmd">podman pull ghcr.io/roundhouse-is/llamacpp:rocm10.1.0a20260822-gfx1201-master</span>
+<pre tabindex="0"><span class="t-prompt">$ </span><span class="t-cmd">podman pull ghcr.io/roundhouse-is/llamacpp:rocm10.2.0-gfx1201-master</span>
 <span class="t-prompt">$ </span><span class="t-cmd">podman pull ghcr.io/roundhouse-is/llamacpp:vulkan-mesa26.2.8-1.fc45-b11515</span>
 <span class="t-prompt">$ </span><span class="t-cmd">podman pull ghcr.io/roundhouse-is/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45</span>
 
 <span class="t-note"># on the target host</span>
 <span class="t-prompt">$ </span><span class="t-cmd">make run \
-    IMG=ghcr.io/roundhouse-is/llamacpp:rocm10.1.0a20260822-gfx1201-master \
+    IMG=ghcr.io/roundhouse-is/llamacpp:rocm10.2.0-gfx1201-master \
     MODELS=/path/to/hf-cache MODEL=sub/dir/model.gguf DEVICE=0 PORT=8090</span></pre>
           </figure>
         </li>

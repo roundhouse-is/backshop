@@ -1,8 +1,19 @@
 # mk/bases.mk: the shared ROCm SDK lineage (bases/rocm/Containerfile) and the
 # SDK tarball that feeds it. The only base more than one engine shares.
 
-ROCM_TARBALL   := therock-dist-linux-$(FAMILY)-$(ROCM_VERSION).tar.gz
-ROCM_URL       := https://rocm.nightlies.amd.com/$(if $(filter 1,$(LINE_IS_GOFORWARD))$(filter multiarch,$(FAMILY)),tarball-multi-arch,tarball)/$(ROCM_TARBALL)
+ROCM_TARBALL    := therock-dist-linux-$(FAMILY)-$(ROCM_VERSION).tar.gz
+ROCM_IS_NIGHTLY := $(if $(findstring a,$(ROCM_VERSION)),1,0)
+ifeq ($(LINE_IS_GOFORWARD),1)
+  ifeq ($(ROCM_IS_NIGHTLY),0)
+    ROCM_URL := https://stable.repo.amd.com/rocm/core/tarball/$(ROCM_TARBALL)
+  else ifeq ($(ROCM_SERIES),7.15)
+    ROCM_URL := https://rocm.nightlies.amd.com/tarball-multi-arch/$(ROCM_TARBALL)
+  else
+    ROCM_URL := https://nightly.repo.amd.com/rocm/core/tarball/$(ROCM_TARBALL)
+  endif
+else
+  ROCM_URL := https://rocm.nightlies.amd.com/$(if $(filter multiarch,$(FAMILY)),tarball-multi-arch,tarball)/$(ROCM_TARBALL)
+endif
 ROCM_DIST      := $(CURDIR)/therock/dist
 RUNTIME_IMAGE  ?= $(IMAGE_REGISTRY)/rocm-runtime:$(ROCM_VERSION)-$(ARCH_TAG)
 BUILD_IMAGE    ?= $(IMAGE_REGISTRY)/rocm-build:$(ROCM_VERSION)-$(ARCH_TAG)

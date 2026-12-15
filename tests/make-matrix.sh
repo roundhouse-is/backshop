@@ -84,9 +84,12 @@ expect_var FAMILY gfx110X-all GPU_TARGETS='gfx1100;gfx1101'
 expect_var FAMILY gfx1150 GPU_TARGETS=gfx1150
 expect_var FAMILY multiarch GPU_TARGETS='gfx1150;gfx1151'
 expect_var FAMILY gfx120X-all GPU_TARGETS=gfx1201 FAMILY=gfx120X-all
-expect_var ROCM_URL https://rocm.nightlies.amd.com/tarball-multi-arch/therock-dist-linux-multiarch-10.1.0a20260822.tar.gz
+expect_var ROCM_URL https://stable.repo.amd.com/rocm/core/tarball/therock-dist-linux-multiarch-10.2.0.tar.gz
+expect_var ROCM_URL https://stable.repo.amd.com/rocm/core/tarball/therock-dist-linux-gfx120X-all-10.2.0.tar.gz GPU_TARGETS=gfx1201
+expect_var ROCM_URL https://nightly.repo.amd.com/rocm/core/tarball/therock-dist-linux-multiarch-10.4.0a20261215.tar.gz ROCM_VERSION=10.4.0a20261215
+expect_var ROCM_URL https://rocm.nightlies.amd.com/tarball-multi-arch/therock-dist-linux-multiarch-7.15.0a20260728.tar.gz ROCM_VERSION=7.15.0a20260728
 expect_var ROCM_URL https://rocm.nightlies.amd.com/tarball/therock-dist-linux-gfx1150-7.13.0a20260515.tar.gz ROCM_VERSION=7.13.0a20260515 GPU_TARGETS=gfx1150
-expect_var RUNTIME_IMAGE localhost/rocm-runtime:10.1.0a20260822-gfx1201 GPU_TARGETS=gfx1201
+expect_var RUNTIME_IMAGE localhost/rocm-runtime:10.2.0-gfx1201 GPU_TARGETS=gfx1201
 
 echo "== ENABLE_CDNA is honoured and idempotent =="
 cdna='gfx1201;gfx908;gfx90a;gfx942'
@@ -96,7 +99,7 @@ expect_var GPU_TARGETS "$cdna" GPU_TARGETS="$cdna" ENABLE_CDNA=1
 echo "== ROCm series selects the torch line =="
 expect_var LINE_IS_GOFORWARD 1
 expect_var LINE_IS_GOFORWARD 1 ROCM_VERSION=7.15.0a20260718
-expect_var LINE_IS_GOFORWARD 1 ROCM_VERSION=10.2.0a20261001
+expect_var LINE_IS_GOFORWARD 1 ROCM_VERSION=10.4.0a20261215
 expect_var LINE_IS_GOFORWARD 0 ROCM_VERSION=7.13.0a20260515
 expect_var LINE_IS_GOFORWARD 0 ROCM_VERSION=7.10.0
 
@@ -107,10 +110,10 @@ expect_var VLLM_FORK_TAG -group-vllm-x VLLM_REPO=https://git.example.org/group/v
 expect_var VLLM_FORK_TAG -group-vllm-x VLLM_REPO=git@git.example.org:group/vllm-x.git
 
 echo "== IMAGE_REGISTRY retags without moving any default =="
-expect_var IMG localhost/llamacpp:rocm10.1.0a20260822-gfx1201-master GPU_TARGETS=gfx1201
-expect_var IMG registry.example/llamacpp:rocm10.1.0a20260822-gfx1201-master GPU_TARGETS=gfx1201 IMAGE_REGISTRY=registry.example
-expect_var RUNTIME_IMAGE localhost/rocm-runtime:10.1.0a20260822-gfx1201 GPU_TARGETS=gfx1201
-expect_var RUNTIME_IMAGE registry.example/rocm-runtime:10.1.0a20260822-gfx1201 GPU_TARGETS=gfx1201 IMAGE_REGISTRY=registry.example
+expect_var IMG localhost/llamacpp:rocm10.2.0-gfx1201-master GPU_TARGETS=gfx1201
+expect_var IMG registry.example/llamacpp:rocm10.2.0-gfx1201-master GPU_TARGETS=gfx1201 IMAGE_REGISTRY=registry.example
+expect_var RUNTIME_IMAGE localhost/rocm-runtime:10.2.0-gfx1201 GPU_TARGETS=gfx1201
+expect_var RUNTIME_IMAGE registry.example/rocm-runtime:10.2.0-gfx1201 GPU_TARGETS=gfx1201 IMAGE_REGISTRY=registry.example
 run_target clean-images 0 IMAGE_REGISTRY=registry.example
 log_has "clean-images follows the registry" "reference=registry.example/rocm-runtime"
 log_has "clean-images covers flm" "reference=registry.example/flm"
@@ -129,14 +132,14 @@ expect_var GPU_TARGETS gfx1201
 expect_var FAMILY gfx120X-all
 expect_var MODELS /srv/models
 expect_var NPU_MODELS /srv/flm
-expect_var IMG registry.local/llamacpp:rocm10.1.0a20260822-gfx1201-master
+expect_var IMG registry.local/llamacpp:rocm10.2.0-gfx1201-master
 if git check-ignore -q local.mk; then pass "local.mk is gitignored"; else fail "local.mk is gitignored"; fi
 # A local.mk value must not beat a command-line or environment value, and the
 # derived family must follow the target set that wins.
 expect_var FAMILY gfx1151 GPU_TARGETS=gfx1151
 expect_var GPU_TARGETS gfx1151 GPU_TARGETS=gfx1151
 # The local.mk registry still applies; the command line wins on the target set.
-expect_var IMG registry.local/llamacpp:rocm10.1.0a20260822-gfx1151-master GPU_TARGETS=gfx1151
+expect_var IMG registry.local/llamacpp:rocm10.2.0-gfx1151-master GPU_TARGETS=gfx1151
 # ?= works now that local.mk is read before the pins.
 printf 'GPU_TARGETS ?= gfx1201\n' >local.mk
 expect_var GPU_TARGETS gfx1201
@@ -157,7 +160,7 @@ run_target llamacpp 0 GPU_TARGETS=gfx1201 REF=deadbeef VARIANT=bench
 log_has "bench adds the benchmark tools" "LLAMA_EXTRA_TARGETS=llama-bench llama-batched-bench"
 run_target llamacpp 0 GPU_TARGETS=gfx1201 REF=deadbeef VARIANT=bench LLAMA_BUILD_EXAMPLES=ON
 log_has "every tool and example on request" "LLAMA_BUILD_EXAMPLES=ON"
-log_has "bench image tag" "llamacpp:rocm10.1.0a20260822-gfx1201-deadbeef-bench"
+log_has "bench image tag" "llamacpp:rocm10.2.0-gfx1201-deadbeef-bench"
 
 echo "== llama.cpp on Vulkan (Mesa RADV) =="
 expect_var IMG localhost/llamacpp:vulkan-mesa26.2.8-1.fc45-master BACKEND=vulkan
@@ -243,8 +246,8 @@ log_has "rocm run selects the device for HIP" "HIP_VISIBLE_DEVICES=0"
 echo "== operator escape hatches =="
 run_target shell 0
 log_has "shell opens the toolchain base by default" "run --rm -it --entrypoint /bin/bash localhost/rocm-build:"
-run_target shell 0 IMG=localhost/llamacpp:rocm10.1.0a20260822-gfx1201-deadbeef
-log_has "shell takes IMG" "--entrypoint /bin/bash localhost/llamacpp:rocm10.1.0a20260822-gfx1201-deadbeef"
+run_target shell 0 IMG=localhost/llamacpp:rocm10.2.0-gfx1201-deadbeef
+log_has "shell takes IMG" "--entrypoint /bin/bash localhost/llamacpp:rocm10.2.0-gfx1201-deadbeef"
 run_target shell 0 PODMAN_RUN_ARGS="--ipc host"
 log_has "shell takes the container flags" "run --rm -it --ipc host --entrypoint /bin/bash"
 
@@ -292,7 +295,7 @@ gpu_json='[{"gpu_info": "AMD Radeon Graphics (RADV GFX1151)", "backends": "ROCm,
 run_target bench/ab 2 REF=b11515
 out_has "bench/ab needs a model" "MODEL=<path"
 PODMAN_OUT=$gpu_json run_target bench/ab 0 "${ab[@]}"
-log_has "rocm run passes /dev/kfd" "run --rm --device /dev/kfd --device /dev/dri .*HIP_VISIBLE_DEVICES=0 .*llamacpp:rocm10.1.0a20260822-gfx1151-b11515-bench"
+log_has "rocm run passes /dev/kfd" "run --rm --device /dev/kfd --device /dev/dri .*HIP_VISIBLE_DEVICES=0 .*llamacpp:rocm10.2.0-gfx1151-b11515-bench"
 log_has "vulkan run passes only the render nodes" "run --rm --device /dev/dri --group-add keep-groups .*GGML_VK_VISIBLE_DEVICES=0 .*llamacpp:vulkan-mesa26.2.8-1.fc45-b11515-bench"
 if grep -- "--entrypoint /usr/local/bin/llama-bench" "$PODMAN_LOG" | grep "vulkan-mesa" | grep -q "/dev/kfd"; then fail "vulkan bench has no /dev/kfd"; else pass "vulkan bench has no /dev/kfd"; fi
 log_has "rocm gets its own ubatch sweep" "llamacpp:rocm.*-bench -m /models/m.gguf -ngl 99 -fa 1 -ub 256,512,1024"
@@ -398,8 +401,8 @@ PODMAN_FAIL="--target closure" run_target vllm 0 VLLM_WHL=https://example.invali
 log_has "a rejected wheel falls back to the pinned release and patch" "--target vllm.*VLLM_SRC_REF=v0.34.0.*VLLM_SRC_PATCH=68917-decisions-predicate.diff.*VLLM_WHEEL_STAGE=wheel-src"
 run_target vllm 0 VLLM_SOURCE=source
 if grep -q -- "--target closure" "$PODMAN_LOG"; then fail "VLLM_SOURCE=source skips the prebuilt check"; else pass "VLLM_SOURCE=source skips the prebuilt check"; fi
-run_target vllm 0 ROCM_VERSION=10.1.0a20260901
-out_has "SDK/torch nightly mismatch warns" "WARNING: ROCm SDK 10.1.0a20260901"
+run_target vllm 0 ROCM_VERSION=10.3.0
+out_has "SDK/torch mismatch warns" "WARNING: ROCm SDK 10.3.0"
 run_target vllm 0 ROCM_VERSION=7.13.0a20260515 GPU_TARGETS=gfx1150
 log_has "stable vLLM compiles the pinned upstream release" "--target vllm.*VLLM_SRC_REF=v0.28.0.*VLLM_WHEEL_STAGE=wheel-src"
 if grep -q -- "--target closure" "$PODMAN_LOG"; then fail "stable vLLM skips the prebuilt check"; else pass "stable vLLM skips the prebuilt check"; fi
@@ -517,11 +520,11 @@ run_target loom 2 VARIANT=bench
 out_has "loom refuses an unknown variant" "LOOM_VARIANT must be serve or import"
 
 echo "== Infinity on the torch-only image =="
-expect_var INFINITY_IMG localhost/infinity:0.0.80-rocm10.1.0a20260822-gfx1100-gfx1150-gfx1151-gfx1201
-expect_var INFINITY_IMG registry.example/infinity:0.0.80-rocm10.1.0a20260822-gfx1201 IMAGE_REGISTRY=registry.example GPU_TARGETS=gfx1201
+expect_var INFINITY_IMG localhost/infinity:0.0.80-rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201
+expect_var INFINITY_IMG registry.example/infinity:0.0.80-rocm10.2.0-gfx1201 IMAGE_REGISTRY=registry.example GPU_TARGETS=gfx1201
 run_target infinity 0
 log_has "infinity builds its own Containerfile from its own context" "--file engines/infinity/Containerfile.rocm engines/infinity$"
-log_has "infinity builds on the torch-only image" "PYTORCH_IMAGE=localhost/pytorch:rocm10.1.0a20260822-gfx1100-gfx1150-gfx1151-gfx1201"
+log_has "infinity builds on the torch-only image" "PYTORCH_IMAGE=localhost/pytorch:rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201"
 log_has "infinity passes wheel version and sha256" "INFINITY_VERSION=0.0.80.*INFINITY_WHL_SHA256=[0-9a-f]\{64\}"
 log_has "infinity pins transformers" "INFINITY_TRANSFORMERS=4.57.6"
 PODMAN_FAIL="image exists" run_target infinity 2
@@ -540,11 +543,11 @@ run_target loom-run 0 MODEL=inkling2
 log_has "loom-run is an alias of loom/run" "--name loom-8090"
 
 echo "== stable-diffusion.cpp (ROCm and Vulkan) =="
-expect_var SDCPP_IMG localhost/sdcpp:rocm10.1.0a20260822-gfx1100-gfx1150-gfx1151-gfx1201-master
-expect_var SDCPP_IMG localhost/sdcpp:rocm10.1.0a20260822-gfx1201-fork-sd.cpp-v1 GPU_TARGETS=gfx1201 SDCPP_REPO=fork/sd.cpp SDCPP_REF=v1
+expect_var SDCPP_IMG localhost/sdcpp:rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201-master
+expect_var SDCPP_IMG localhost/sdcpp:rocm10.2.0-gfx1201-fork-sd.cpp-v1 GPU_TARGETS=gfx1201 SDCPP_REPO=fork/sd.cpp SDCPP_REF=v1
 expect_var SDCPP_IMG localhost/sdcpp:vulkan-mesa26.2.8-1.fc45-master BACKEND=vulkan
 run_target sdcpp 0 GPU_TARGETS=gfx1201 SDCPP_REF=deadbeef
-log_has "sdcpp rocm builds from its own Containerfile and context" "--target serve --tag localhost/sdcpp:rocm10.1.0a20260822-gfx1201-deadbeef.*--file engines/sdcpp/Containerfile.rocm engines/sdcpp$"
+log_has "sdcpp rocm builds from its own Containerfile and context" "--target serve --tag localhost/sdcpp:rocm10.2.0-gfx1201-deadbeef.*--file engines/sdcpp/Containerfile.rocm engines/sdcpp$"
 log_has "sdcpp cachebust resolves a bare SHA to itself" "CACHEBUST=deadbeef"
 run_target sdcpp 0 BACKEND=vulkan SDCPP_REF=$sha
 log_has "sdcpp vulkan builds its own Containerfile from its own context" "--file engines/sdcpp/Containerfile.vulkan engines/sdcpp$"

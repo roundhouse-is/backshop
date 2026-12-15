@@ -22,7 +22,7 @@ A gitignored `local.mk` in the repository root is read before `versions/` when i
 
 | Variable | Default | Used by | Purpose |
 |---|---|---|---|
-| `ROCM_VERSION` | `10.1.0a20260822` (from `versions/amd.mk`) | All | ROCm SDK version. Selects the go-forward or stable torch line by series (`7.15` and `10.x` are go-forward), names the base images (`rocm-build:<ver>-<arch>`, `rocm-runtime:<ver>-<arch>`), and names the SDK tarball. |
+| `ROCM_VERSION` | `10.2.0` (from `versions/amd.mk`) | All | ROCm SDK version. Selects the go-forward or stable torch line by series (`7.15` and `10.x` are go-forward), names the base images (`rocm-build:<ver>-<arch>`, `rocm-runtime:<ver>-<arch>`), and names the SDK tarball. |
 | `IMAGE_REGISTRY` | `localhost` | Every build, run and clean target | Registry prefix of every image name. The defaults are unchanged at `localhost`; point it at a registry to retag and publish without touching tags. |
 | `GPU_TARGETS` | `gfx1100;gfx1150;gfx1151;gfx1201` (from `versions/amd.mk`) | All | Semicolon-delimited GPU targets compiled into binaries and used to scope rocBLAS, hipBLASLt, and the torch device wheels. `ENABLE_CDNA=1` adds `gfx908;gfx90a;gfx942`. |
 | `FAMILY` | Derived from `GPU_TARGETS` | `rocm-fetch`, `bases`, stable torch index | TheRock SDK tarball family: `gfx110X-all`, `gfx120X-all`, `gfx1150`, `gfx1151`, or `multiarch` for any other or mixed set. Overridable. |

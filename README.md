@@ -27,8 +27,8 @@ Remaining media engines (`whisper`, `kokoro`) live in a separate downstream proj
 Pre-built images are published to `ghcr.io/roundhouse-is` under the tag grammar in [`docs/reference/matrix-and-tags.md`](docs/reference/matrix-and-tags.md):
 
 ```sh
-podman pull ghcr.io/roundhouse-is/rocm-runtime:10.1.0a20260822-gfx1100-gfx1150-gfx1151-gfx1201
-podman pull ghcr.io/roundhouse-is/llamacpp:rocm10.1.0a20260822-gfx1100-gfx1150-gfx1151-gfx1201-master
+podman pull ghcr.io/roundhouse-is/rocm-runtime:10.2.0-gfx1100-gfx1150-gfx1151-gfx1201
+podman pull ghcr.io/roundhouse-is/llamacpp:rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201-master
 podman pull ghcr.io/roundhouse-is/llamacpp:vulkan-mesa26.2.8-1.fc45-master
 podman pull ghcr.io/roundhouse-is/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45
 ```
@@ -66,7 +66,7 @@ Verify the target GPU is idle (`rocm-smi`) before starting a container.
 
 ```sh
 # llama.cpp (ROCm or Vulkan)
-make run IMG=localhost/llamacpp:rocm10.1.0a20260822-gfx1201-master MODELS=/models MODEL=model.gguf DEVICE=0
+make run IMG=localhost/llamacpp:rocm10.2.0-gfx1201-master MODELS=/models MODEL=model.gguf DEVICE=0
 make run BACKEND=vulkan REF=b11515 MODELS=/models MODEL=model.gguf DEVICE=0
 
 # FastFlowLM (XDNA2 NPU; requires /dev/accel/accel0 and memlock=-1:-1)
