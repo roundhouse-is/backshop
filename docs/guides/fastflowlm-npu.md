@@ -23,8 +23,8 @@ Remaining media engines (whisper, Kokoro) are out of scope here. They live in a 
 ## 2. The Image
 
 ```sh
-make flm        # -> localhost/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45 (hrx default, 241 MB); prints image id and digest
-make flm/xrt    # -> localhost/flm:1.0.13-1.fc45-xrt2.27.44-1.fc45 (XRT runtime, 482 MB); prints image id and digest
+make flm        # -> localhost/flm:1.0.15-1.fc45-hrx0.3.0-8.fc45 (hrx default, 241 MB); prints image id and digest
+make flm/xrt    # -> localhost/flm:1.0.15-1.fc45-xrt2.28.58-1.fc45 (XRT runtime, 482 MB); prints image id and digest
 ```
 
 - Base `fedora-minimal:45` by digest; no ROCm, no GPU libraries.
@@ -50,10 +50,10 @@ make flm/xrt    # -> localhost/flm:1.0.13-1.fc45-xrt2.27.44-1.fc45 (XRT runtime,
 
 ```sh
 podman run --rm --device /dev/accel/accel0 --ulimit memlock=-1:-1 \
-  localhost/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45 validate --json
+  localhost/flm:1.0.15-1.fc45-hrx0.3.0-8.fc45 validate --json
 ```
 
-It reports the kernel, firmware, column count, memlock limit and a final `"ready"`. Without a device it prints `"amd_device_found": false`, `"ready": false` and exits 1, so it runs anywhere. `flm --version` prints `FLM v1.0.13`.
+It reports the kernel, firmware, column count, memlock limit and a final `"ready"`. Without a device it prints `"amd_device_found": false`, `"ready": false` and exits 1, so it runs anywhere. `flm --version` prints `FLM v1.0.15`.
 
 `make run BACKEND=npu` (the same target as `make flm/run`) and `make bench/npu` check the device node first and stop with a message that names the `amdxdna` driver when it is missing, and check the model directory the same way. They then run `flm validate --json` in the container before serving, so a low memlock limit, a missing driver or missing firmware fails fast with the JSON that names it.
 
@@ -74,7 +74,7 @@ FastFlowLM models are addressed by tag (`llama3.2:1b`) and stored as one directo
 
 ```sh
 podman run --rm --security-opt label=disable -v ~/.config/flm/models:/flm/models \
-  localhost/flm:1.0.13-1.fc45-hrx0.3.0-7.fc45 pull llama3.2:1b
+  localhost/flm:1.0.15-1.fc45-hrx0.3.0-8.fc45 pull llama3.2:1b
 ```
 
 `NPU_MODELS` (default `~/.config/flm/models`, where `flm` keeps models on the host) names the host directory for `make run` and `make bench/npu`.
