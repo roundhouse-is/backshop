@@ -91,7 +91,7 @@ Because ROCmFPX formats are non-standard GGUF types, `engines/llamacpp/Container
 ```bash
 # 1. Convert an existing BF16 or NVFP4 GGUF model to ROCmFP4
 podman run --rm -v /path/to/models:/models:z \
-  localhost/llamacpp:rocm10.1.0a20260822-gfx1151-charlie12345-ROCmFPX-main \
+  localhost/llamacpp:rocm10.2.0-gfx1151-charlie12345-ROCmFPX-main \
   llama-quantize /models/Qwen2.5-32B-Instruct-BF16.gguf /models/Qwen2.5-32B-ROCmFP4.gguf ROCmFP4
 
 # 2. Serve the quantized model
@@ -100,7 +100,7 @@ podman run --rm -it \
   --security-opt seccomp=unconfined --group-add keep-groups --ipc host \
   -v /path/to/models:/models:ro \
   -p 8080:8080 \
-  localhost/llamacpp:rocm10.1.0a20260822-gfx1151-charlie12345-ROCmFPX-main \
+  localhost/llamacpp:rocm10.2.0-gfx1151-charlie12345-ROCmFPX-main \
   llama-server \
   -m /models/Qwen2.5-32B-ROCmFP4.gguf \
   --host 0.0.0.0 --port 8080 -ngl 99 -fa

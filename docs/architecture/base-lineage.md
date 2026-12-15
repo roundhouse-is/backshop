@@ -41,7 +41,7 @@ Traditional ROCm distributions rely on host distribution packages (RPM or DEB re
 `bases/rocm/Containerfile` standardizes on AMD's portable, relocatable SDK distribution (TheRock):
 - The entire SDK tree is unpacked into `/opt/rocm` from a self-contained tarball (`therock-dist-linux-<family>-<version>.tar.gz`).
 - Dynamic linking paths within the SDK are self-contained through internal relative RPATHs and centralized in `/etc/ld.so.conf.d/rocm-therock.conf`.
-- Target GPU architectures are pre-scoped by hardware family archives (`gfx120X-all`, `gfx110X-all`, `gfx1150`, `gfx1151`, `multiarch`). The family is derived from `GPU_TARGETS` (a mixed set, such as the default four-arch set, selects `multiarch`, 10.5 GB; single-family tarballs are 1.9 to 2.6 GB), and the unpack `RUN` then drops per-arch kernel data outside `GPU_TARGETS`, so unneeded GPU machine code is excluded before layer ingestion.
+- Target GPU architectures are pre-scoped by hardware family archives (`gfx120X-all`, `gfx110X-all`, `gfx1150`, `gfx1151`, `multiarch`). The family is derived from `GPU_TARGETS` (a mixed set, such as the default four-arch set, selects `multiarch`, 9.41 GiB on 10.2.0; single-family tarballs are 1.99 to 2.65 GiB), and the unpack `RUN` then drops per-arch kernel data outside `GPU_TARGETS`, so unneeded GPU machine code is excluded before layer ingestion.
 
 ## 3. Compiler versus Runtime Separation
 

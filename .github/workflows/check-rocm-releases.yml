@@ -40,7 +40,7 @@ jobs:
             echo "dispatch=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # vLLM is pinned to torch wheels for one ROCm nightly (versions/amd.mk), so
+      # vLLM is pinned to torch wheels for one ROCm release (versions/amd.mk), so
       # a new SDK alone rebuilds only the engines that consume the SDK directly.
       - name: Trigger Automated Build Workflow
         if: steps.dedupe.outputs.dispatch == 'true'

@@ -47,7 +47,7 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 
 | Field | Description | Examples |
 |---|---|---|
-| `<ver>` | AMD ROCm SDK release (`ROCM_VERSION`), a release or dated nightly string | `10.1.0a20260822`, `7.13.0a20260515` |
+| `<ver>` | AMD ROCm SDK release (`ROCM_VERSION`), a release or dated nightly string | `10.2.0`, `7.13.0a20260515` |
 | `<arch>` | `GPU_TARGETS` joined with `-` | `gfx1201`, `gfx1100-gfx1150-gfx1151-gfx1201` |
 | `<mesa-ver>` | Fedora version-release of the pinned Mesa build (`MESA_VERSION`), Vulkan images only | `26.2.8-1.fc45`, `26.2.7-1.fc45` |
 | `<flm-ver>`, `<hrx-ver>`, `<xrt-ver>` | Fedora version-release of pinned `fastflowlm` / `fastflowlm-hrx` / `fastflowlm-xrt` (`FLM_VERSION`), `hrx` (`HRX_VERSION`), and XRT packages (`XRT_VERSION`), FastFlowLM images only | `1.0.13-1.fc45`, `0.3.0-7.fc45`, `2.27.44-1.fc45` |
@@ -63,11 +63,11 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 ### Standard Tag Examples
 
 - **`llama.cpp` server, default targets:**
-  `localhost/llamacpp:rocm10.1.0a20260822-gfx1100-gfx1150-gfx1151-gfx1201-master`
+  `localhost/llamacpp:rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201-master`
 - **`llama.cpp` bench, single target:**
-  `localhost/llamacpp:rocm10.1.0a20260822-gfx1201-b4821-bench`
+  `localhost/llamacpp:rocm10.2.0-gfx1201-b4821-bench`
 - **`llama.cpp` fork:**
-  `localhost/llamacpp:rocm10.1.0a20260822-gfx1151-halo-box-strix-llama.cpp-main`
+  `localhost/llamacpp:rocm10.2.0-gfx1151-halo-box-strix-llama.cpp-main`
 - **`llama.cpp` on Vulkan, serve and bench:**
   `localhost/llamacpp:vulkan-mesa26.2.8-1.fc45-b11515`
   `localhost/llamacpp:vulkan-mesa26.2.8-1.fc45-b11515-bench`
@@ -83,11 +83,11 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
   `localhost/loom:vulkan-mesa26.2.8-1.fc45-0.3.0`
   `localhost/loom:vulkan-mesa26.2.8-1.fc45-0.3.0-import`
 - **`vLLM` default (prebuilt wheel, or the compiled fallback; same tag):**
-  `localhost/vllm:rocm10.1.0a20260822-gfx1201`
+  `localhost/vllm:rocm10.2.0-gfx1201`
 - **`vLLM` source build (0.26):**
-  `localhost/vllm:rocm10.1.0a20260822-gfx1201-vllm0.26`
+  `localhost/vllm:rocm10.2.0-gfx1201-vllm0.26`
 - **`pytorch` (`WITH_VLLM=0`, de-vendored torch stack without vLLM):**
-  `localhost/pytorch:rocm10.1.0a20260822-gfx1201`
+  `localhost/pytorch:rocm10.2.0-gfx1201`
 - **`lucebox`:**
   `localhost/lucebox:bc881af248de9c03336bb9afa54735d1af5f273f-gfx1100-gfx1151-gfx1201`
   `localhost/lucebox:bc881af248de9c03336bb9afa54735d1af5f273f-gfx1201-bsa`
@@ -95,7 +95,7 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
   `localhost/lucebox:me-lucebox-main-gfx1100-gfx1151-gfx1201`
   `localhost/lucebox:me-lucebox-main-gfx1201-bsa`
 - **Bases:**
-  `localhost/rocm-runtime:10.1.0a20260822-gfx1100-gfx1150-gfx1151-gfx1201`
+  `localhost/rocm-runtime:10.2.0-gfx1100-gfx1150-gfx1151-gfx1201`
 
 ---
 
@@ -112,7 +112,7 @@ flowchart TD
     subgraph Go-Forward Line
         C --> C1[Python 3.14 cp314]
         C --> C2[PyTorch 2.14.0]
-        C --> C3[whl-multi-arch index]
+        C --> C3[whl-next index]
         C --> C4[One device wheel per GPU target]
     end
 
@@ -128,14 +128,14 @@ flowchart TD
 
 | Property | Go-Forward Line | Stable Line |
 |---|---|---|
-| **ROCm SDK Version** | `10.1.0a20260822` (default; series `10.x` or `7.15`) | `7.13.0a20260515` (`STABLE_VER`; any other series) |
+| **ROCm SDK Version** | `10.2.0` (default; series `10.x` or `7.15`) | `7.13.0a20260515` (`STABLE_VER`; any other series) |
 | **Python ABI (`PYVER`)** | `3.14` (`cp314`) | `3.13` (`cp313`) |
-| **PyTorch Pin** | `2.14.0+rocm10.1.0a20260822` | `2.11.0+rocm7.13.0` |
-| **Torchvision Pin** | `0.29.0a0+rocm10.1.0a20260822` | `0.26.0+rocm7.13.0` |
-| **Torchaudio Pin** | `2.11.0.3+rocm10.1.0a20260822` | `2.11.0+rocm7.13.0` |
-| **Triton** | `3.8.0+git675c5987.rocm10.1.0a20260822` (resolved from torch's metadata) | `3.6.0+rocm7.13.0` (resolved from torch's metadata) |
+| **PyTorch Pin** | `2.14.0+rocm10.2.0` | `2.11.0+rocm7.13.0` |
+| **Torchvision Pin** | `0.29.0+rocm10.2.0` | `0.26.0+rocm7.13.0` |
+| **Torchaudio Pin** | `2.11.0.3+rocm10.2.0` | `2.11.0+rocm7.13.0` |
+| **Triton** | `3.9.0+git0a6e13e6.rocm10.2.0` (resolved from torch's metadata) | `3.6.0+rocm7.13.0` (resolved from torch's metadata) |
 | **flash-attn** | `FLASH_ATTN_WHL`: `flash_attn-2.8.3-py3-none-any.whl`, AMD's Triton AMD build (pure Python, no torch ABI) | same wheel |
-| **Wheel Index** | `https://rocm.nightlies.amd.com/whl-multi-arch/` | `https://repo.amd.com/rocm/whl/<FAMILY>/` |
+| **Wheel Index** | `https://stable.repo.amd.com/rocm/whl-next/` | `https://repo.amd.com/rocm/whl/<FAMILY>/` |
 | **Device Kernels** | `amd_torch_device_<arch>` wheels per GPU target plus their family wheels, resolved through `TORCH_DEVICE_EXTRAS`, dropping `.kpack` files | Embedded in the torch wheel |
 | **GPU target sets** | Any mix of families | One family per image; a multi-family set fails fast |
 | **vLLM** | A wheel built from `GO_FORWARD_VLLM_REF` (`v0.34.0`) plus `GO_FORWARD_VLLM_PATCH` when `VLLM_WHL` or `GO_FORWARD_VLLM_WHL` names one and `engines/vllm/vllm-check.py` accepts it, else the same release and patch compiled (`VLLM_SOURCE=auto`); AMD publishes no 0.34 wheel | No wheel supply path: `make vllm` compiles `STABLE_VLLM_REF` (`v0.28.0`, the newest upstream release pinning torch 2.11) |
@@ -254,7 +254,7 @@ ENABLE_CDNA   ?= 0
 | `gfx1151` only | `gfx1151` |
 | anything else, or a mix of families | `multiarch` |
 
-The default four-target set therefore fetches the `multiarch` tarball (10.5 GB for `10.1.0a20260822`). Single-family sets fetch a family tarball (`gfx120X-all` and `gfx110X-all` 2.6 GB each, `gfx1150` and `gfx1151` 1.9 GB each). The family tarball scopes both device code and the rocBLAS/hipBLASLt kernels shipped in the SDK. The base build then deletes the per-arch kernel data (Tensile files, `.kpack` device code, MIOpen per-arch data) of every arch outside `GPU_TARGETS` in the same `RUN` that unpacks the tarball, so both `rocm-build` and `rocm-runtime` are scoped to `GPU_TARGETS`. The same `RUN` fails the build if any GPU target has zero rocBLAS kernel files, so pick a `FAMILY` whose tarball covers every target. On TheRock 10.x, rocBLAS device code is read from `/opt/rocm/.kpack/blas_lib_<arch>.kpack`, which the base keeps for `GPU_TARGETS`. Go-forward and multiarch tarballs come from `rocm.nightlies.amd.com/tarball-multi-arch/`; stable family tarballs come from `/tarball/`.
+The default four-target set therefore fetches the `multiarch` tarball (9.41 GiB for `10.2.0`). Single-family sets fetch a family tarball (`gfx120X-all` 2.59 GiB, `gfx110X-all` 2.65 GiB, `gfx1150` 1.99 GiB, `gfx1151` 2.01 GiB). The family tarball scopes both device code and the rocBLAS/hipBLASLt kernels shipped in the SDK. The base build then deletes the per-arch kernel data (Tensile files, `.kpack` device code, MIOpen per-arch data) of every arch outside `GPU_TARGETS` in the same `RUN` that unpacks the tarball, so both `rocm-build` and `rocm-runtime` are scoped to `GPU_TARGETS`. The same `RUN` fails the build if any GPU target has zero rocBLAS kernel files, so pick a `FAMILY` whose tarball covers every target. On TheRock 10.x, rocBLAS device code is read from `/opt/rocm/.kpack/blas_lib_<arch>.kpack`, which the base keeps for `GPU_TARGETS`. Go-forward GA tarballs come from `stable.repo.amd.com/rocm/core/tarball/`, 10.x nightlies come from `nightly.repo.amd.com/rocm/core/tarball/`, `7.15` multiarch nightlies come from `rocm.nightlies.amd.com/tarball-multi-arch/`, and legacy `7.13` family tarballs come from `rocm.nightlies.amd.com/tarball/`.
 
 ### Architecture Target Definitions
 
@@ -278,8 +278,8 @@ Two workflows exist.
 
 1. **`check-rocm-releases.yml` (monitor):**
    - Runs daily at 06:00 UTC (and on manual dispatch).
-   - Asks `make` for `FAMILY` and `GO_FORWARD_VER`, then probes tarball dates on `rocm.nightlies.amd.com` from tomorrow back to the pinned date and takes the first published one.
-   - `.github/scripts/check_rocm_releases.py` tolerates connection errors (`OSError`) when probing.
+   - Asks `make` for `FAMILY` and `GO_FORWARD_VER`, then parses `stable.repo.amd.com/rocm/core/tarball/` (for GA pins) or `nightly.repo.amd.com/rocm/core/tarball/` (for nightly pins) within the pinned major series and picks the newest version for `FAMILY`.
+   - `.github/scripts/check_rocm_releases.py` fetches the HTML index directly over HTTPS using Python's standard library.
    - Skips when an existing release tag already contains `-rocm<ver>-`.
    - Dispatches `build-and-release.yml` with engines `llamacpp lucebox`. vLLM stays on the torch wheels pinned in `versions/amd.mk`, which are bumped by hand.
 
@@ -297,7 +297,7 @@ Two workflows exist.
 ```mermaid
 sequenceDiagram
     participant CI as GitHub Actions Runner
-    participant Dist as AMD Nightlies Tarball
+    participant Dist as AMD Release Tarballs
     participant Podman as Podman Builder
     participant DistDir as dist/ Release Assets
     participant Release as GitHub Release

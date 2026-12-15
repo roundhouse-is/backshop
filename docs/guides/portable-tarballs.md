@@ -108,7 +108,7 @@ dist/llamacpp-rocm-therock-<rocm-version>-<sha12>-<ARCH_TAG>-portable.tar.gz
 dist/llamacpp-rocm-therock-<rocm-version>-<sha12>-<ARCH_TAG>-portable.tar.gz.sha256
 ```
 The filename embeds:
-- The ROCm SDK release version, from the image label `org.opencontainers.image.version` (for example `10.1.0a20260822`).
+- The ROCm SDK release version, from the image label `org.opencontainers.image.version` (for example `10.2.0`).
 - The 12-character upstream Git commit SHA of the binary, from `/etc/llamacpp-build-sha`.
 - The GPU target set (`ARCH_TAG`, for example `gfx1201` or `gfx1100-gfx1150-gfx1151-gfx1201`).
 

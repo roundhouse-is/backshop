@@ -107,7 +107,7 @@ RuntimeError: Unable to find torch_shm_manager
 While all other test binaries in `torch/bin/` are safe to remove, `torch_shm_manager` (48 KB) is strictly load-bearing and must be preserved.
 
 ### 4.2 `rocm-comgr` is Load-Bearing
-`libamd_comgr.so` (13.6 MB) is the AMD Code Object Manager. On the TheRock SDK used by these images (`10.1.0a20260822`), `libamdhip64.so` lists `libamd_comgr.so.3` in its ELF `NEEDED` entries, and HIP breaks at load without it.
+`libamd_comgr.so` (13.6 MB on TheRock `10.1.0a20260822`) is the AMD Code Object Manager. On TheRock 10.x, `libamdhip64.so` lists `libamd_comgr.so.3` in its ELF `NEEDED` entries, and HIP breaks at load without it.
 - On SDK builds where comgr is loaded lazily, removing it still lets binaries link and run `--version`, but HIP device enumeration then fails on RDNA4 (`gfx1201`), silently falling back to CPU execution with 0% VRAM allocation.
 - `rocm-comgr` is mandatory across all runtime containers.
 
