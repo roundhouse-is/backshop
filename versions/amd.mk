@@ -26,13 +26,12 @@ GO_FORWARD_TORCHAUDIO  := 2.11.0.3+rocm$(GO_FORWARD_TORCH_ROCM)
 GO_FORWARD_INDEX       := https://stable.repo.amd.com/rocm/whl-next/
 GO_FORWARD_FRAMEWORKS  := https://rocm.frameworks.amd.com/whl-multi-arch/vllm
 # vLLM source of truth: the release `make vllm` compiles when no wheel is
-# supplied, plus the patch applied on top of it. v0.34.0 (2026-11-16) requires
-# torch 2.14.0; #68917 (a predicate read on /v1/decisions returned an exact 0.5
-# tie) merged after the tag, and v0.34.1 is not released, so the fix rides as a
-# patch from engines/vllm/patches/.
-GO_FORWARD_VLLM_REF   := v0.34.0
-GO_FORWARD_VLLM_PATCH := 68917-decisions-predicate.diff
-# AMD publishes no 0.34 wheel (its newest is 0.32.1.dev0, rocm102, 2026-11-19).
+# supplied, plus an optional patch from engines/vllm/patches/. v0.35.0
+# (2026-12-08) requires torch 2.14.0 and includes #68917 upstream, so no local
+# patch is carried.
+GO_FORWARD_VLLM_REF   := v0.35.0
+GO_FORWARD_VLLM_PATCH :=
+# AMD publishes no 0.35 wheel (its newest is 0.32.1.dev0, rocm102, 2026-11-19).
 # `make vllm-wheel` builds one from GO_FORWARD_VLLM_REF; set VLLM_WHL to its URL
 # (or this pin in local.mk) to reuse it, and auto still runs vllm-check on it.
 GO_FORWARD_VLLM_WHL   ?=

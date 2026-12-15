@@ -61,7 +61,7 @@ RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     sh /usr/local/bin/torch-stack.sh; \
     uv pip install typing_extensions sympy networkx jinja2 filelock fsspec numpy \
         mpmath markupsafe packaging regex \
-        "cmake<4" ninja "setuptools>=77,<80" setuptools-scm setuptools-rust wheel pybind11 Cython
+        "cmake<4" ninja "setuptools>=78.1.1,<80" setuptools-scm setuptools-rust wheel pybind11 Cython
 COPY patches /patches
 
 # CACHEBUST is the ref's current commit (set by the Makefile).
