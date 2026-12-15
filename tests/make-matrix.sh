@@ -195,6 +195,7 @@ run_target portable-tarball 2 BACKEND=vulkan
 out_has "portable tarballs are ROCm only" "ROCm runtime closure"
 run_target recipe/halobox 0 BACKEND=vulkan
 log_has "llama.cpp recipes stay on ROCm" "--file engines/llamacpp/Containerfile.rocm engines/llamacpp$"
+log_has "halobox defaults to master" "LLAMACPP_REF=master"
 mkdir -p "$tmp/ext-recipes"
 cat > "$tmp/ext-recipes/myfork.mk" <<'MK'
 # Description: External test recipe

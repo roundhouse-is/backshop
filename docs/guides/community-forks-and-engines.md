@@ -51,7 +51,7 @@ make recipe/rocmfpx
 make llamacpp \
   GPU_TARGETS=gfx1151 \
   LLAMACPP_REPO=halo-box/strix-llama.cpp \
-  REF=main
+  REF=master
 
 # Build stew675 fork for R9700 (gfx1201)
 make llamacpp \
