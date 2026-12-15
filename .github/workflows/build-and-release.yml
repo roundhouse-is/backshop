@@ -115,7 +115,7 @@ jobs:
       PUBLISH_IMAGES_IN: ${{ github.event.inputs.publish_images || 'true' }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Validate & Resolve Matrix
         id: matrix
@@ -280,7 +280,7 @@ jobs:
       GPU_TARGETS_IN: ${{ needs.resolve.outputs.gpu_targets }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Podman & GHCR
         uses: ./.github/actions/setup-podman
@@ -329,7 +329,7 @@ jobs:
       XRT_VERSION_IN: ${{ needs.resolve.outputs.xrt_version }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Podman & GHCR
         uses: ./.github/actions/setup-podman
@@ -367,7 +367,7 @@ jobs:
           fi
 
       - name: Upload SBOMs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: assets-${{ matrix.engine }}
           path: sbom/*.json
@@ -395,7 +395,7 @@ jobs:
       GPU_TARGETS_IN: ${{ needs.resolve.outputs.gpu_targets }}
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Podman & GHCR
         uses: ./.github/actions/setup-podman
@@ -452,7 +452,7 @@ jobs:
           fi
 
       - name: Upload Engine Assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: assets-${{ matrix.engine }}
           path: |
@@ -481,7 +481,7 @@ jobs:
       XRT_VER: ${{ needs.resolve.outputs.resolved_xrt }}
     steps:
       - name: Download Built Assets
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: assets-*
           path: release-assets
@@ -515,7 +515,7 @@ jobs:
           ls -la release-assets
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: ${{ env.RELEASE_NAME }}

@@ -291,7 +291,7 @@ Two workflows exist.
    - `bases` and `non-rocm-engines` run in parallel after `resolve`. `bases` fetches the ROCm SDK tarball, runs `make bases`, removes `therock/dist/*.tar.gz`, and pushes `rocm-build` and `rocm-runtime` to `ghcr.io/<owner>`. Each `non-rocm-engines` matrix leg (`llamacpp-vulkan`, `sdcpp-vulkan`, `flm`, `flm-xrt`, `loom`, `loom-vulkan`) builds on the digest-pinned Fedora bases, pushes its images, and uploads SBOMs.
    - `rocm-engines` runs after `bases` with one parallel matrix leg per ROCm engine (`llamacpp`, `sdcpp`, `pytorch`, `vllm`, `lucebox`). Each leg pulls `rocm-build` and `rocm-runtime` from GHCR (or builds them locally when `publish_images` is `false`), builds its engine (`llamacpp` builds both `serve` and `bench` plus `make portable-tarball`), pushes to GHCR, and uploads SBOMs and tarballs.
    - Runner setup is shared via `.github/actions/setup-podman`, which frees root disk space, points rootless Podman `graphroot` at `/mnt/containers/storage`, installs `podman`, and logs in to `ghcr.io` with `GITHUB_TOKEN` (`packages: write`).
-   - `release` downloads all matrix artifacts and publishes one GitHub Release via `softprops/action-gh-release` (pinned to commit SHA v2.6.2) when `publish_release` is `true`.
+   - `release` downloads all matrix artifacts and publishes one GitHub Release via `softprops/action-gh-release` (pinned to commit SHA v3.0.6) when `publish_release` is `true`.
    - Release tag: `backshop-YYYY-MM-DD` when `engine=all`, or `<engines>-<ref>[-rocm<ver>-<arch>][-mesa<mesa-ver>][-flm<flm-ver>[-hrx<hrx-ver>][-xrt<xrt-ver>]]` for targeted builds; the release notes list the ROCm version and targets, the Mesa version, the FastFlowLM, hrx, and XRT builds, or any of them.
 
 ```mermaid
