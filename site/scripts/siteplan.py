@@ -16,7 +16,7 @@ import pathlib
 import re
 
 BASES = ["rocm-build", "rocm-runtime", "pytorch"]
-ENGINES = ["llama.cpp", "vLLM", "Lucebox", "HRX Loom", "Infinity", "FastFlowLM"]
+ENGINES = ["llama.cpp", "sd.cpp", "vLLM", "Lucebox", "HRX Loom", "Infinity", "FastFlowLM"]
 OPEN_ROAD = "your engine"
 
 WIDE = dict(name="wide", width=530, pitch=36, plate_h=22, annex=(10, 112), hall=(122, 262),

@@ -168,7 +168,9 @@ def card(t, width, height):
     body.append(f'  <path fill="{t["text-3"]}" d="{d}"/>')
     # The plan's wall top meets the tile's top (y 64) and its labels sit on the headline's last
     # baseline (y 506), with its right edge on the margin.
-    unit = (506 - 64) / (304 - 24)
+    g = siteplan.COMPACT
+    ly = 24 + (30 + len(siteplan.ENGINES) * g["pitch"] + 30) + g["label"] + 4
+    unit = (506 - 64) / (ly - 24)
     body.append(plan(t, (1128 - 342 * unit, 64 - 24 * unit), unit))
     return (left, 0, w, 630), "\n".join(body)
 
