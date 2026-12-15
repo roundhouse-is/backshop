@@ -67,7 +67,7 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 - **`llama.cpp` bench, single target:**
   `localhost/llamacpp:rocm10.2.0-gfx1201-b4821-bench`
 - **`llama.cpp` fork:**
-  `localhost/llamacpp:rocm10.2.0-gfx1151-halo-box-strix-llama.cpp-main`
+  `localhost/llamacpp:rocm10.2.0-gfx1151-halo-box-strix-llama.cpp-master`
 - **`llama.cpp` on Vulkan, serve and bench:**
   `localhost/llamacpp:vulkan-mesa26.3.2-2.fc45-b11515`
   `localhost/llamacpp:vulkan-mesa26.3.2-2.fc45-b11515-bench`
