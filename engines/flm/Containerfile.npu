@@ -160,10 +160,12 @@ RUN for p in fastflowlm fastflowlm-xrt xrt-base xrt-npu xrt-plugin-amdxdna; do \
         *) echo "${p}: unexpected signature '${sig}'" >&2; exit 1 ;; \
       esac; \
     done
-RUN ldconfig \
+RUN printf '%s\n' /usr/lib64/flm/xrt > /etc/ld.so.conf.d/flm-xrt.conf \
+    && ldconfig \
     && out=$(ldconfig -p) \
     && printf '%s\n' "${out}" | grep -q '/opt/xilinx/xrt/lib64/' \
-    || { echo "/opt/xilinx/xrt/lib64 missing from ldconfig cache" >&2; exit 1; }
+    && printf '%s\n' "${out}" | grep -q '/usr/lib64/flm/xrt/' \
+    || { echo "/opt/xilinx/xrt/lib64 or /usr/lib64/flm/xrt missing from ldconfig cache" >&2; exit 1; }
 RUN set -e; \
     for f in /usr/bin/flm-xrt /opt/xilinx/xrt/bin/unwrapped/xrt-* /opt/xilinx/xrt/bin/unwrapped/xclbinutil /usr/lib64/flm/xrt/*.so /opt/xilinx/xrt/lib64/*.so* /opt/xilinx/xrt/lib64/xrt/module/*.so*; do \
       test -f "${f}" || { echo "missing binary/library: ${f}" >&2; exit 1; }; \
