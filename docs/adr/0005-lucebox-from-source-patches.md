@@ -45,7 +45,7 @@ When compiling HIP source files, Clang executes two distinct passes:
 - **Host Pass**: Compiles CPU host code. On the host pass, `__AMDGCN_WAVEFRONT_SIZE__` defaults to 64 (the legacy AMD wavefront default).
 
 Because the upstream preprocessor check was not gated on device compilation, Clang evaluated the condition during the host pass, saw `__AMDGCN_WAVEFRONT_SIZE__ == 64`, and triggered the `#error` aborting compilation.
-**Fix**: Upstream now gates the check on `__HIP_DEVICE_COMPILE__` directly. `engines/lucebox/patches/lucebox.patch.sh` checks whether `__HIP_DEVICE_COMPILE__` is already present (exiting cleanly as a no-op when so) and keeps the `sed` rewrite for older commits:
+**Fix**: Upstream now gates the check on `__HIP_DEVICE_COMPILE__` directly. `engines/lucebox/patches/lucebox.patch.sh` checks whether `__HIP_DEVICE_COMPILE__` is already present (skipping that rewrite when so) and keeps the `sed` rewrite for older commits:
 ```cpp
 #if defined(__HIP_DEVICE_COMPILE__) && defined(__AMDGCN_WAVEFRONT_SIZE__) && (__AMDGCN_WAVEFRONT_SIZE__ != 32)
 ```
@@ -56,7 +56,7 @@ When the LLVM linker (`ld.lld`) attempted to link non-PIC object files from `luc
 ```text
 ld.lld: error: relocation R_X86_64_32S cannot be used against local symbol; recompile with -fPIC
 ```
-**Fix**: CMake configuration enforces `-DCMAKE_POSITION_INDEPENDENT_CODE=ON`, ensuring all static archives are compiled with `-fPIC`, and uses the canonical `LUCE_*` options (`-DLUCE_GPU_BACKEND=hip`, `-DLUCE_HIP_ARCHITECTURES`, `-DLUCE_HIP_SM80_EQUIV=ON`, `-DLUCE_FA_ALL_QUANTS=OFF`, `-DLUCE_ENABLE_BSA`, `-DLUCE_TESTS=OFF`) plus `/etc/ld.so.conf.d/lucebox-ggml.conf` for the `ggml-hip` shared libraries and `share/` runtime assets (`status.html`, `share/deepseek41/`, `share/model_cards/`).
+**Fix**: CMake configuration enforces `-DCMAKE_POSITION_INDEPENDENT_CODE=ON`, ensuring all static archives are compiled with `-fPIC`, and uses the canonical `LUCE_*` options (`-DLUCE_GPU_BACKEND=hip`, `-DLUCE_HIP_ARCHITECTURES`, `-DLUCE_HIP_SM80_EQUIV=ON`, `-DLUCE_FA_ALL_QUANTS=OFF`, `-DLUCE_ENABLE_BSA`, `-DLUCE_TESTS=OFF`) plus `/etc/ld.so.conf.d/lucebox-ggml.conf` for the `ggml-hip` shared libraries and `share/` runtime assets (`status.html`, `share/deepseek41/`, `share/model_cards/`). Because `server/cmake/ImageCodecs.cmake` builds static `libjpeg-turbo` via `ExternalProject_Add` without forwarding `CMAKE_POSITION_INDEPENDENT_CODE`, `engines/lucebox/patches/lucebox.patch.sh` also inserts `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` into `_luce_jpeg_cmake_args`.
 
 ### 3. rocWMMA Architecture Gap and Native BSA Lane
 Upstream Block-Sparse-Attention (BSA) features were initially designed around CUDA and CUTLASS headers. On AMD hardware, sparse FlashAttention is implemented via `rocWMMA`.

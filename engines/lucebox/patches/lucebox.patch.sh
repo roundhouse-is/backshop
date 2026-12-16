@@ -9,13 +9,33 @@ set -eu
 f=server/src/flashprefill_kernels.hip.cu
 if grep -q '__HIP_DEVICE_COMPILE__' "$f"; then
     echo "wavefront guard already gated on __HIP_DEVICE_COMPILE__ upstream"
-    exit 0
+else
+    sed -i \
+        -e 's/^#if defined(__AMDGCN_WAVEFRONT_SIZE__) && (__AMDGCN_WAVEFRONT_SIZE__ != 32)$/#if defined(__HIP_DEVICE_COMPILE__) \&\& defined(__AMDGCN_WAVEFRONT_SIZE__) \&\& (__AMDGCN_WAVEFRONT_SIZE__ != 32)/' \
+        -e '/^#elif !defined(__AMDGCN_WAVEFRONT_SIZE__) && defined(__AMDGCN_WAVEFRONT_SIZE) && (__AMDGCN_WAVEFRONT_SIZE != 32)$/,+1d' \
+        "$f"
+    grep -q '__HIP_DEVICE_COMPILE__' "$f" || {
+        echo "ERROR: wavefront-guard patch did not apply; upstream source changed, re-check the sed target." >&2
+        exit 1
+    }
 fi
-sed -i \
-    -e 's/^#if defined(__AMDGCN_WAVEFRONT_SIZE__) && (__AMDGCN_WAVEFRONT_SIZE__ != 32)$/#if defined(__HIP_DEVICE_COMPILE__) \&\& defined(__AMDGCN_WAVEFRONT_SIZE__) \&\& (__AMDGCN_WAVEFRONT_SIZE__ != 32)/' \
-    -e '/^#elif !defined(__AMDGCN_WAVEFRONT_SIZE__) && defined(__AMDGCN_WAVEFRONT_SIZE) && (__AMDGCN_WAVEFRONT_SIZE != 32)$/,+1d' \
-    "$f"
-grep -q '__HIP_DEVICE_COMPILE__' "$f" || {
-    echo "ERROR: wavefront-guard patch did not apply; upstream source changed, re-check the sed target." >&2
-    exit 1
-}
+
+# Blocker 2b: server/cmake/ImageCodecs.cmake builds libjpeg-turbo via
+# ExternalProject_Add with -DENABLE_SHARED=OFF -DENABLE_STATIC=ON, which
+# does not inherit top-level CMAKE_POSITION_INDEPENDENT_CODE=ON and fails
+# PIE linking with ld.lld on Fedora 45.
+codecs=server/cmake/ImageCodecs.cmake
+if [ -f "$codecs" ]; then
+    if grep -q 'CMAKE_POSITION_INDEPENDENT_CODE' "$codecs"; then
+        echo "ImageCodecs.cmake already sets CMAKE_POSITION_INDEPENDENT_CODE"
+    else
+        sed -i \
+            -e '/-DENABLE_STATIC=ON/a\    -DCMAKE_POSITION_INDEPENDENT_CODE=ON' \
+            "$codecs"
+        grep -q 'CMAKE_POSITION_INDEPENDENT_CODE' "$codecs" || {
+            echo "ERROR: ImageCodecs.cmake PIC patch did not apply; re-check sed target." >&2
+            exit 1
+        }
+        echo "patched $codecs to pass -DCMAKE_POSITION_INDEPENDENT_CODE=ON to libjpeg-turbo"
+    fi
+fi
