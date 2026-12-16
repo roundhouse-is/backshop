@@ -91,10 +91,12 @@ RUN set -eu; \
     cd "${ROCM_PATH}"; \
     for stem in libamdhip64 librocblas librocroller libhipblas libhipblaslt \
                 librocsolver libamd_comgr libhsa-runtime64 libroctx64 \
-                librocm-core librocm_kpack librocprofiler-register liborigami; do \
+                librocm-core librocm_kpack librocprofiler-register liborigami \
+                libtensilelite-host; do \
       cp -a lib/${stem}.so* /slim/lib/ 2>/dev/null || echo "MISS: $stem"; \
     done; \
     cp -a lib/llvm/lib/libLLVM.so* lib/llvm/lib/libclang-cpp.so* /slim/lib/llvm/lib/; \
+    if [ -e lib/llvm/lib/libomp.so ]; then cp -L lib/llvm/lib/libomp.so /slim/lib/llvm/lib/libomp.so; fi; \
     cp -a lib/rocm_sysdeps/lib/*.so* /slim/lib/rocm_sysdeps/lib/; \
     mkdir -p /slim/lib/llvm/amdgcn; cp -a lib/llvm/amdgcn/bitcode /slim/lib/llvm/amdgcn/bitcode; \
     [ -d lib/rocblas/library ] && { mkdir -p /slim/lib/rocblas; cp -a lib/rocblas/library /slim/lib/rocblas/library; }; \
@@ -117,7 +119,16 @@ RUN --mount=type=cache,target=/var/cache/dnf,sharing=locked \
 COPY --from=prune /slim ${ROCM_PATH}
 RUN { echo "${ROCM_PATH}/lib"; echo "${ROCM_PATH}/lib/llvm/lib"; \
       echo "${ROCM_PATH}/lib/rocm_sysdeps/lib"; } > /etc/ld.so.conf.d/rocm-therock.conf \
-    && ldconfig
+    && ldconfig \
+    && set -e; for f in "${ROCM_PATH}"/lib/*.so* "${ROCM_PATH}"/lib/llvm/lib/*.so* "${ROCM_PATH}"/lib/rocm_sysdeps/lib/*.so*; do \
+         [ -f "$f" ] && [ ! -L "$f" ] || continue; \
+         out=$(ldd "$f"); \
+         if printf '%s\n' "$out" | grep -q 'not found'; then \
+           echo "missing shared library in $f:" >&2; \
+           printf '%s\n' "$out" | grep 'not found' >&2; \
+           exit 1; \
+         fi; \
+       done
 
 ENV ROCM_PATH=${ROCM_PATH} \
     HIP_PATH=${ROCM_PATH} \

@@ -68,7 +68,9 @@ COPY --from=build /src/llama.cpp/build/bin/llama-cli /usr/local/bin/llama-cli
 COPY --from=build /src/llama.cpp/build/bin/llama-quantize /usr/local/bin/llama-quantize
 COPY --from=build /src/llama.cpp/build/bin/llama-perplexity /usr/local/bin/llama-perplexity
 COPY --from=build /src/LLAMACPP_SHA /etc/llamacpp-build-sha
-RUN ldconfig
+RUN ldconfig \
+    && out="$(ldd /usr/local/bin/llama-server)" \
+    && ! printf '%s\n' "$out" | grep -q 'not found'
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/llama-server"]
 CMD ["--help"]
