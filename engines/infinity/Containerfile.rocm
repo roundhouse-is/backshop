@@ -27,7 +27,7 @@ RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     --mount=type=cache,target=/var/cache/dnf,sharing=locked \
     set -eu; \
     microdnf install -y --setopt=install_weak_deps=False --nodocs patch; \
-    /usr/bin/python3 -m venv /tmp/uvenv; \
+    "$(readlink -f "${VIRTUAL_ENV}/bin/python")" -m venv /tmp/uvenv; \
     /tmp/uvenv/bin/pip install --quiet --disable-pip-version-check uv; \
     uv() { /tmp/uvenv/bin/uv "$@"; }; \
     curl -fsSL -o /tmp/infinity/infinity_emb-${INFINITY_VERSION}-py3-none-any.whl "${INFINITY_WHL_URL}"; \
