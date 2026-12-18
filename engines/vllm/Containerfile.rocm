@@ -117,7 +117,7 @@ RUN uv venv --python /usr/bin/python${PYVER} --relocatable ${VENV}
 ENV VIRTUAL_ENV=${VENV} \
     PATH=${VENV}/bin:${PATH} \
     UV_LINK_MODE=copy
-COPY torch-stack.sh /usr/local/bin/
+COPY torch-stack.sh patch-flash-attn-triton.py /usr/local/bin/
 
 # Primary wheels --no-deps (AGENTS.md §3.6). A from-source wheel in /wheels
 # wins over VLLM_WHL; the choice is recorded for the reassert step.
@@ -174,6 +174,7 @@ RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     sh /usr/local/bin/torch-stack.sh --reinstall; \
     if [ "${WITH_VLLM}" = "1" ]; then \
       uv pip install --no-deps --reinstall "${FLASH_ATTN_WHL}" "$(cat /tmp/vllm-pkg)" ${AITER_WHL:+"${AITER_WHL}"}; \
+      ${VENV}/bin/python /usr/local/bin/patch-flash-attn-triton.py; \
     fi; \
     uv pip freeze > ${VENV}/SBOM-pip.txt; \
     echo "== assert de-vendored ROCm torch survived the backfill =="; \
@@ -311,6 +312,7 @@ FROM runtime AS vllm
 ENV VLLM_ROCM_USE_AITER=0 \
     FLASH_ATTENTION_TRITON_AMD_ENABLE=TRUE \
     VLLM_ROCM_USE_SKINNY_GEMM=0
+RUN --network=none python -I -c "import flash_attn; from flash_attn import flash_attn_varlen_func; print('flash_attn triton ok', flash_attn.__version__)"
 EXPOSE 8000
 ENTRYPOINT ["vllm", "serve"]
 CMD ["--help"]
