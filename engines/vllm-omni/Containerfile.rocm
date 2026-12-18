@@ -52,10 +52,12 @@ RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
       || { echo "FATAL: CUDA/NVIDIA package leaked into vLLM-Omni image" >&2; exit 1; }; \
     rm -rf /tmp/vllm-omni /tmp/uvenv
 
-# Enforce RDNA-safe ROCm knobs: disable CDNA-oriented AITER kernels and the
-# nondeterministic MIOpen implicit-GEMM conv solver.
+# Enforce RDNA-safe ROCm knobs: disable CDNA-oriented AITER kernels, the
+# nondeterministic MIOpen implicit-GEMM conv solver, and the Triton AMD
+# flash-attn backend (flash-attn 2.8.3's bwd_prefill_onekernel crashes on
+# import under Triton 3.9.0's stricter autotune key validation).
 ENV VLLM_ROCM_USE_AITER=0 \
-    FLASH_ATTENTION_TRITON_AMD_ENABLE=TRUE \
+    FLASH_ATTENTION_TRITON_AMD_ENABLE=FALSE \
     VLLM_ROCM_USE_SKINNY_GEMM=0 \
     MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC=0 \
     HF_HUB_DISABLE_TELEMETRY=1 \
@@ -76,7 +78,7 @@ RUN --network=none test -x "${VIRTUAL_ENV}/bin/vllm-omni" \
      eps = [ep.name for ep in m.entry_points(group='vllm.general_plugins')]; \
      assert 'vllm_omni_register_models' in eps, f'missing plugin entry point: {eps}'; \
      assert os.environ.get('VLLM_ROCM_USE_AITER') == '0', 'VLLM_ROCM_USE_AITER must be 0'; \
-     assert os.environ.get('FLASH_ATTENTION_TRITON_AMD_ENABLE') == 'TRUE', 'FLASH_ATTENTION_TRITON_AMD_ENABLE must be TRUE'; \
+     assert os.environ.get('FLASH_ATTENTION_TRITON_AMD_ENABLE') == 'FALSE', 'FLASH_ATTENTION_TRITON_AMD_ENABLE must be FALSE'; \
      assert os.environ.get('VLLM_ROCM_USE_SKINNY_GEMM') == '0', 'VLLM_ROCM_USE_SKINNY_GEMM must be 0'; \
      assert os.environ.get('MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC') == '0', 'MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC must be 0'; \
      frames = [Image.new('RGB', (64, 64), (i * 40, 80, 120)) for i in range(5)]; \

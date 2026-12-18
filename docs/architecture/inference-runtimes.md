@@ -62,7 +62,7 @@ Lucebox (`Luce-Org/lucebox`, server binary `luce_server`, formerly `dflash_serve
 
 ### 1.6 vLLM-Omni (`engines/vllm-omni/`)
 
-`vllm-omni` layers the SHA256-pinned `vllm-omni` wheel onto backshop's ROCm `vllm` image (`make vllm`) for multimodal image, audio, and video serving (`/v1/videos*`). It inherits and reinforces `VLLM_ROCM_USE_AITER=0`, `FLASH_ATTENTION_TRITON_AMD_ENABLE=TRUE`, `VLLM_ROCM_USE_SKINNY_GEMM=0`, and sets `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC=0` for RDNA safety and deterministic bf16 convolutions. Its entrypoint is `vllm-omni serve --omni`.
+`vllm-omni` layers the SHA256-pinned `vllm-omni` wheel onto backshop's ROCm `vllm` image (`make vllm`) for multimodal image, audio, and video serving (`/v1/videos*`). It inherits and reinforces `VLLM_ROCM_USE_AITER=0` and `VLLM_ROCM_USE_SKINNY_GEMM=0`, overrides `FLASH_ATTENTION_TRITON_AMD_ENABLE=FALSE` to avoid the `flash-attn` 2.8.3 / Triton 3.9.0 `bwd_prefill_onekernel` import crash (`get_flash_attn_version() == None`), and sets `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC=0` for RDNA safety and deterministic bf16 convolutions. Its entrypoint is `vllm-omni serve --omni`.
 
 ---
 

@@ -123,7 +123,7 @@ A gitignored `local.mk` in the repository root is read before `versions/` when i
 | `loom` (`BACKEND=vulkan`, serve) | `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json` (RADV only, so lavapipe never runs silently on CPU). Entrypoint `/usr/local/bin/loom-serve`, port 8080. `import` adds `PATH="/opt/loom-venv/bin:${PATH}"` and sets entrypoint `/opt/loom-venv/bin/loom-fetch`. |
 | `pytorch` | `VIRTUAL_ENV`, `PATH`, `ROCM_PATH`, `HIP_PATH`, `LD_LIBRARY_PATH` (SDK lib, `llvm/lib`, `rocm_sysdeps/lib`, `host-math/lib`), `TORCH_BLAS_PREFER_HIPBLASLT=1`, `PYTORCH_HIP_ALLOC_CONF=expandable_segments:True`. Entrypoint runs `python` (or the given command). |
 | `vllm` | Inherits `pytorch` values plus `VLLM_ROCM_USE_AITER=0`, `FLASH_ATTENTION_TRITON_AMD_ENABLE=TRUE`, `VLLM_ROCM_USE_SKINNY_GEMM=0`. Entrypoint `vllm serve`, port 8000. |
-| `vllm-omni` | Inherits `vllm` values and reinforces `VLLM_ROCM_USE_AITER=0`, `FLASH_ATTENTION_TRITON_AMD_ENABLE=TRUE`, `VLLM_ROCM_USE_SKINNY_GEMM=0`, `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC=0`, `HF_HUB_DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1`. Entrypoint `vllm-omni serve --omni`, port 8000. |
+| `vllm-omni` | Inherits `vllm` values, reinforces `VLLM_ROCM_USE_AITER=0` and `VLLM_ROCM_USE_SKINNY_GEMM=0`, overrides `FLASH_ATTENTION_TRITON_AMD_ENABLE=FALSE` (avoids `flash-attn` 2.8.3 / Triton 3.9.0 import crash), and sets `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC=0`, `HF_HUB_DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1`. Entrypoint `vllm-omni serve --omni`, port 8000. |
 | `diffusers` (`serve`, `video`) | Inherits `pytorch` values plus `DO_NOT_TRACK=1`, `HF_HUB_DISABLE_TELEMETRY=1`. Entrypoint `/usr/local/bin/rh-diffusers-serve`, port 8080. |
 | `lucebox` | Inherits the `rocm-runtime` values. |
 
