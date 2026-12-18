@@ -57,10 +57,11 @@ RUN --mount=type=cache,target=/ccache,sharing=locked \
       -DSD_SERVER_BUILD_FRONTEND=OFF \
       -DSD_OPENSSL=OFF \
       -DSD_WEBP=ON \
-      -DSD_WEBM=OFF \
+      -DSD_WEBM=ON \
       -DCMAKE_C_COMPILER_LAUNCHER=ccache \
       -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
       ${SD_EXTRA_CMAKE_ARGS} \
+    && grep -qx 'SD_WEBM:BOOL=ON' build/CMakeCache.txt \
     && cmake --build build --config Release -j"$(nproc)" --target sd-server sd-cli \
     && ccache --show-stats
 

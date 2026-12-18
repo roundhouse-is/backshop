@@ -28,7 +28,9 @@ make sdcpp/run BACKEND=vulkan MODELS=/path/to/models MODEL=model.gguf DEVICE=0 P
 
 `sd-server` speaks the OpenAI image API (`GET /v1/models`,
 `POST /v1/images/generations`, `POST /v1/images/edits`) and listens on a Unix
-domain socket when `--listen-ip` ends in `.sock`.
+domain socket when `--listen-ip` ends in `.sock`. Both ROCm and Vulkan builds
+enable WebP and WebM (`-DSD_WEBP=ON -DSD_WEBM=ON`) for `/sdcpp/v1/vid_gen`
+WebM video output.
 
 ## Tested
 
