@@ -25,8 +25,10 @@ delegates back to plain `vllm` without Omni endpoints.
 
 - `VLLM_ROCM_USE_AITER=0`: disables AITER kernels on RDNA targets (`gfx1100`,
   `gfx1151`, `gfx1201`).
-- `FLASH_ATTENTION_TRITON_AMD_ENABLE=TRUE`: selects the Triton AMD attention
-  backend.
+- `FLASH_ATTENTION_TRITON_AMD_ENABLE=FALSE`: avoids the `flash-attn` 2.8.3
+  `bwd_prefill_onekernel` import crash under Triton 3.9.0's stricter
+  `@triton.autotune` key check; `vllm-omni` falls back cleanly with
+  `get_flash_attn_version() == None`.
 - `VLLM_ROCM_USE_SKINNY_GEMM=0`: avoids skinny-GEMM regressions inherited from
   `vllm`.
 - `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC=0`: avoids
