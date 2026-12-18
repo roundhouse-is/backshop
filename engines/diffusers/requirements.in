@@ -1,0 +1,15 @@
+# Diffusers server runtime, minus torch (the base image's de-vendored ROCm stack)
+# and diffusers (installed from the SHA256-pinned wheel in Containerfile.rocm).
+accelerate>=1.13.0
+fastapi>=0.115.2
+huggingface-hub>=1.32.0,<3.0
+numpy>=2.2,<3
+pillow>=10
+protobuf
+python-multipart
+regex!=2019.12.17
+requests
+safetensors>=0.8.0
+sentencepiece
+transformers>=5.0
+uvicorn>=0.40

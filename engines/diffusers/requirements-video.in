@@ -1,0 +1,10 @@
+# Video extension dependencies layered onto engines/diffusers `serve` stage.
+# Provides H.264 MP4 encoding/decoding (imageio-ffmpeg + PyAV) for
+# diffusers.utils.export_to_video / load_video and audio-video pipeline helpers.
+av>=14.0.0
+einops>=0.8.1
+ftfy
+imageio>=2.37.0
+imageio-ffmpeg>=0.6.0
+scipy>=1.11.0
+soundfile>=0.12.1

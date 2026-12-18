@@ -1,0 +1,130 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# Diffusers OpenAI-compatible inference server (`rh-diffusers-serve`) layered
+# on the torch-only ROCm image (`make pytorch`).
+# Targets: serve (images/audio) / video (extends serve with H.264 video codecs
+# and video pipeline helpers). Build through `make diffusers` or
+# `make diffusers/video`; pins come from versions/amd.mk.
+# ---------------------------------------------------------------------------
+
+ARG PYTORCH_IMAGE
+FROM ${PYTORCH_IMAGE} AS serve
+
+ARG DIFFUSERS_VERSION
+ARG DIFFUSERS_WHL_URL
+ARG DIFFUSERS_WHL_SHA256
+ARG GPU_TARGETS
+
+COPY requirements.in /tmp/diffusers/requirements.in
+
+# Validate args, fetch the SHA256-pinned diffusers wheel, resolve runtime deps
+# against the base image's torch without replacing the de-vendored ROCm stack.
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    set -eu; \
+    test -n "${DIFFUSERS_VERSION}" && test -n "${DIFFUSERS_WHL_URL}" && test -n "${DIFFUSERS_WHL_SHA256}" \
+      || { echo "DIFFUSERS_VERSION, DIFFUSERS_WHL_URL and DIFFUSERS_WHL_SHA256 are required: build via 'make diffusers'" >&2; exit 1; }; \
+    printf '%s' "${DIFFUSERS_WHL_SHA256}" | grep -qxE '[0-9a-f]{64}' \
+      || { echo "DIFFUSERS_WHL_SHA256=${DIFFUSERS_WHL_SHA256} is not a 64-digit lower-case hex SHA256" >&2; exit 1; }; \
+    "$(readlink -f "${VIRTUAL_ENV}/bin/python")" -m venv /tmp/uvenv; \
+    /tmp/uvenv/bin/pip install --quiet --disable-pip-version-check uv; \
+    uv() { /tmp/uvenv/bin/uv "$@"; }; \
+    whl="/tmp/diffusers/diffusers-${DIFFUSERS_VERSION}-py3-none-any.whl"; \
+    curl -fsSL -o "${whl}" "${DIFFUSERS_WHL_URL}"; \
+    printf '%s  %s\n' "${DIFFUSERS_WHL_SHA256}" "${whl}" | sha256sum -c -; \
+    torch_public="$(python -c 'import torch; print(torch.__version__.split("+")[0])')"; \
+    echo "torch==${torch_public}" > /tmp/diffusers/override.txt; \
+    uv pip compile --python "${VIRTUAL_ENV}/bin/python" --no-header --no-annotate \
+        --override /tmp/diffusers/override.txt /tmp/diffusers/requirements.in \
+      | grep -viE '^(torch|torchvision|torchaudio|triton|pytorch-triton-rocm|nvidia-|cuda-|rocm)' \
+      > /tmp/diffusers/requirements.lock; \
+    uv pip install --python "${VIRTUAL_ENV}/bin/python" --no-deps -r /tmp/diffusers/requirements.lock; \
+    uv pip install --python "${VIRTUAL_ENV}/bin/python" --no-deps "${whl}"; \
+    uv pip freeze --python "${VIRTUAL_ENV}/bin/python" > "${VIRTUAL_ENV}/SBOM-pip.txt"; \
+    grep -iE '^torch[ @=].*rocm' "${VIRTUAL_ENV}/SBOM-pip.txt" \
+      || { echo "FATAL: torch is not a +rocm build after the Diffusers install" >&2; exit 1; }; \
+    ! grep -iE '^(nvidia-|cuda-)' "${VIRTUAL_ENV}/SBOM-pip.txt" \
+      || { echo "FATAL: CUDA/NVIDIA package leaked into Diffusers image" >&2; exit 1; }; \
+    rm -rf /tmp/diffusers /tmp/uvenv
+
+COPY --chmod=0755 bin/rh-diffusers-serve /usr/local/bin/rh-diffusers-serve
+
+RUN --network=none python -I -c \
+    "import diffusers, multipart, torch, transformers, accelerate, fastapi, uvicorn, PIL; \
+     from diffusers import QwenImage21Pipeline, QwenImageEditPipeline, FluxKontextPipeline; \
+     assert torch.version.hip, 'not a ROCm torch'; \
+     print('diffusers', diffusers.__version__, 'transformers', transformers.__version__, 'torch', torch.__version__)" \
+    && /usr/local/bin/rh-diffusers-serve --version
+
+ENV DO_NOT_TRACK=1 \
+    HF_HUB_DISABLE_TELEMETRY=1
+
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/rh-diffusers-serve"]
+CMD ["--help"]
+
+LABEL org.opencontainers.image.title="diffusers" \
+      org.opencontainers.image.version="${DIFFUSERS_VERSION}" \
+      org.opencontainers.image.description="Diffusers server on the backshop ROCm torch image" \
+      io.backshop.engine="diffusers" \
+      io.backshop.backend="rocm" \
+      io.backshop.gfx="${GPU_TARGETS}" \
+      io.backshop.variant="serve"
+
+# Video extension layer: adds H.264 MP4 encoding/decoding (imageio-ffmpeg + PyAV)
+# and video pipeline helpers on top of the `serve` stage without touching torch
+# or diffusers.
+FROM serve AS video
+
+ARG DIFFUSERS_VERSION
+ARG GPU_TARGETS
+
+COPY requirements-video.in /tmp/diffusers-video/requirements-video.in
+
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    set -eu; \
+    test -n "${DIFFUSERS_VERSION}" \
+      || { echo "DIFFUSERS_VERSION is required: build via 'make diffusers/video'" >&2; exit 1; }; \
+    "$(readlink -f "${VIRTUAL_ENV}/bin/python")" -m venv /tmp/uvenv; \
+    /tmp/uvenv/bin/pip install --quiet --disable-pip-version-check uv; \
+    uv() { /tmp/uvenv/bin/uv "$@"; }; \
+    torch_public="$(python -c 'import torch; print(torch.__version__.split("+")[0])')"; \
+    { echo "torch==${torch_public}"; echo "diffusers==${DIFFUSERS_VERSION}"; } > /tmp/diffusers-video/override.txt; \
+    uv pip compile --python "${VIRTUAL_ENV}/bin/python" --no-header --no-annotate \
+        --override /tmp/diffusers-video/override.txt /tmp/diffusers-video/requirements-video.in \
+      | grep -viE '^(torch|torchvision|torchaudio|triton|pytorch-triton-rocm|diffusers|nvidia-|cuda-|rocm)' \
+      > /tmp/diffusers-video/requirements-video.lock; \
+    uv pip install --python "${VIRTUAL_ENV}/bin/python" --no-deps -r /tmp/diffusers-video/requirements-video.lock; \
+    uv pip freeze --python "${VIRTUAL_ENV}/bin/python" > "${VIRTUAL_ENV}/SBOM-pip.txt"; \
+    grep -iE '^torch[ @=].*rocm' "${VIRTUAL_ENV}/SBOM-pip.txt" \
+      || { echo "FATAL: torch is not a +rocm build after the Diffusers video install" >&2; exit 1; }; \
+    ! grep -iE '^(nvidia-|cuda-)' "${VIRTUAL_ENV}/SBOM-pip.txt" \
+      || { echo "FATAL: CUDA/NVIDIA package leaked into Diffusers video image" >&2; exit 1; }; \
+    rm -rf /tmp/diffusers-video /tmp/uvenv
+
+RUN --network=none python -I -c \
+    "import tempfile, av, diffusers, imageio, imageio_ffmpeg, soundfile, torch; \
+     from PIL import Image; \
+     from diffusers import WanPipeline, WanImageToVideoPipeline, LTXPipeline, LTX2Pipeline; \
+     from diffusers.utils import export_to_video, load_video; \
+     assert torch.version.hip, 'not a ROCm torch'; \
+     frames = [Image.new('RGB', (64, 64), (i * 40, 80, 120)) for i in range(5)]; \
+     tmp = tempfile.NamedTemporaryFile(suffix='.mp4'); \
+     out = export_to_video(frames, tmp.name, fps=8); \
+     data = open(out, 'rb').read(); \
+     assert len(data) >= 12 and data[4:8] == b'ftyp', 'invalid MP4 container'; \
+     c = av.open(out); \
+     vstream = next(s for s in c.streams if s.type == 'video'); \
+     assert vstream.codec_context.name == 'h264', f'unexpected codec: {vstream.codec_context.name}'; \
+     c.close(); \
+     loaded = load_video(out); \
+     assert len(loaded) == 5, f'expected 5 frames, got {len(loaded)}'; \
+     print('diffusers-video ok', diffusers.__version__, vstream.codec_context.name, len(loaded))" \
+    && /usr/local/bin/rh-diffusers-serve --version
+
+LABEL org.opencontainers.image.title="diffusers-video" \
+      org.opencontainers.image.version="${DIFFUSERS_VERSION}" \
+      org.opencontainers.image.description="Diffusers server on the backshop ROCm torch image (video extension)" \
+      io.backshop.engine="diffusers" \
+      io.backshop.backend="rocm" \
+      io.backshop.gfx="${GPU_TARGETS}" \
+      io.backshop.variant="video"

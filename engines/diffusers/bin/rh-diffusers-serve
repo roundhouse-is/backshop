@@ -1,0 +1,1380 @@
+#!/usr/bin/env python3
+"""Minimal OpenAI-compatible UDS/HTTP server for diffusers image, audio, and video pipelines on ROCm."""
+
+from __future__ import annotations
+
+import argparse
+import array
+import asyncio
+import base64
+from collections import OrderedDict
+import inspect
+import io
+import json
+import math
+import os
+import random
+import sys
+import tempfile
+import threading
+import time
+import wave
+from typing import Any
+
+VERSION = "rh-diffusers-serve 0.2.0"
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="rh-diffusers-serve", add_help=True)
+    p.add_argument("--version", action="store_true", help="Print version and exit")
+    p.add_argument("--listen", default="127.0.0.1:8080", help="unix:<path> or host:port")
+    p.add_argument("--model", required=False, default="", help="Local HuggingFace diffusers model dir")
+    p.add_argument("--served-name", default="qwen-image-2.1-turbo", help="Model name in /v1/models")
+    p.add_argument("--offload", choices=["model", "none"], default="model", help="CPU offload policy")
+    p.add_argument("--default-size", default="1024x1024", help="Fallback WIDTHxHEIGHT when size omitted")
+    p.add_argument(
+        "--pipeline-kind",
+        choices=["auto", "image", "audio", "video"],
+        default="auto",
+        help="Pipeline modality (auto inspects model_index.json _class_name)",
+    )
+    args, _unknown = p.parse_known_args(argv)
+    return args
+
+
+def _early_probe_exit() -> None:
+    if "--version" in sys.argv[1:]:
+        print(VERSION, flush=True)
+        sys.exit(0)
+    if "--help=all" in sys.argv[1:]:
+        parse_args(["--help"])
+
+
+_early_probe_exit()
+
+import diffusers
+import torch
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from PIL import Image
+import uvicorn
+
+MAX_RETAINED_VIDEO_JOBS = 4
+VIDEO_JOB_TTL_SECONDS = 900.0
+
+
+class _VideoCancelled(Exception):
+    """Raised inside `callback_on_step_end` when a job is cooperatively cancelled."""
+
+
+def detect_pipeline_kind(model_dir: str, explicit: str = "auto") -> tuple[str, str | None]:
+    class_name: str | None = None
+    index_path = os.path.join(model_dir, "model_index.json")
+    if os.path.isfile(index_path):
+        try:
+            with open(index_path, "r", encoding="utf-8") as fh:
+                meta = json.load(fh)
+            raw_cls = meta.get("_class_name")
+            if isinstance(raw_cls, str) and raw_cls.strip():
+                class_name = raw_cls.strip()
+        except (OSError, ValueError):
+            class_name = None
+    if explicit != "auto":
+        return explicit, class_name
+    if class_name:
+        lower = class_name.lower()
+        if any(marker in lower for marker in ("audio", "acestep", "musicgen")):
+            return "audio", class_name
+        if any(marker in lower for marker in ("wan", "cogvideo", "ltx", "mochi", "hunyuanvideo", "svd", "video")):
+            return "video", class_name
+    return "image", class_name
+
+
+def _encode_audio_pcm16(
+    audio: Any, sample_rate: int, fmt: str = "wav"
+) -> tuple[bytes, float]:
+    t = audio if torch.is_tensor(audio) else torch.as_tensor(audio)
+    t = t.detach().cpu().float()
+    if t.ndim == 1:
+        t = t.unsqueeze(0)
+    elif t.ndim > 2:
+        t = t.reshape(-1, t.shape[-1])
+    if t.shape[0] <= 8 and t.shape[1] > 8:
+        t = t.transpose(0, 1)
+    num_samples, channels = int(t.shape[0]), int(t.shape[1])
+    pcm = (t.clamp(-1.0, 1.0) * 32767.0).to(torch.int16).contiguous()
+    try:
+        raw_pcm = pcm.numpy().tobytes()
+    except Exception:  # noqa: BLE001
+        raw_pcm = array.array("h", pcm.reshape(-1).tolist()).tobytes()
+    duration_s = num_samples / float(sample_rate) if sample_rate > 0 else 0.0
+    if fmt == "pcm":
+        return raw_pcm, duration_s
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(channels)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(raw_pcm)
+    return buf.getvalue(), duration_s
+
+
+def _encode_wav_pcm16(audio: Any, sample_rate: int) -> tuple[bytes, float]:
+    return _encode_audio_pcm16(audio, sample_rate, fmt="wav")
+
+
+def parse_size(raw: str | None, fallback: str) -> tuple[int, int]:
+    spec = (raw or fallback).strip().lower()
+    if "x" not in spec:
+        raise ValueError(f"Invalid size spec: {spec!r}")
+    w_s, h_s = spec.split("x", 1)
+    w, h = int(w_s), int(h_s)
+    if w <= 0 or h <= 0 or w > 4096 or h > 4096:
+        raise ValueError(f"Out of bounds size: {w}x{h}")
+    return w, h
+
+
+def _round16_clamped(val: float) -> int:
+    rounded = int(round(val / 16.0)) * 16
+    return max(64, min(4096, rounded))
+
+
+def resolve_edit_size(
+    raw: str | None, primary_size: tuple[int, int], fallback: str
+) -> tuple[int, int]:
+    """Return output `(width, height)` for an edit or variation request.
+
+    When `raw` is omitted or `"auto"`, preserve `primary_size`'s aspect ratio
+    inside the target area given by `fallback`, rounding each side to a
+    multiple of 16 in `[64, 4096]`.
+    """
+    spec = (raw or "").strip().lower()
+    if spec and spec != "auto":
+        return parse_size(spec, fallback)
+    default_w, default_h = parse_size(None, fallback)
+    max_pixels = default_w * default_h
+    in_w, in_h = primary_size
+    if in_w <= 0 or in_h <= 0:
+        return default_w, default_h
+    target_w = float(in_w)
+    target_h = float(in_h)
+    min_dim = min(target_w, target_h)
+    if min_dim < 64.0:
+        scale_up = 64.0 / min_dim
+        target_w *= scale_up
+        target_h *= scale_up
+    if target_w * target_h > float(max_pixels):
+        scale = math.sqrt(float(max_pixels) / (target_w * target_h))
+        target_w *= scale
+        target_h *= scale
+    w = _round16_clamped(target_w)
+    h = _round16_clamped(target_h)
+    while w * h > max_pixels and (w > 64 or h > 64):
+        if w >= h and w > 64:
+            w -= 16
+        elif h > 64:
+            h -= 16
+        else:
+            break
+    return w, h
+
+
+def _decode_upload_image(raw: bytes, preserve_alpha: bool = False) -> Image.Image:
+    img = Image.open(io.BytesIO(raw))
+    if preserve_alpha or "A" in img.getbands():
+        return img.convert("RGBA")
+    return img.convert("RGB")
+
+
+def decode_b64_image(item: str) -> Image.Image:
+    s = item.strip()
+    if s.startswith("data:") and "," in s:
+        s = s.split(",", 1)[1]
+    raw = base64.b64decode(s)
+    return Image.open(io.BytesIO(raw)).convert("RGBA")
+
+
+class ServerState:
+    def __init__(
+        self,
+        model_dir: str,
+        served_name: str,
+        offload: str,
+        default_size: str,
+        pipeline_kind: str = "auto",
+    ) -> None:
+        self.model_dir = model_dir
+        self.served_name = served_name
+        self.offload = offload
+        self.default_size = default_size
+        self.pipeline_kind = pipeline_kind
+        self.resolved_kind, self.pipeline_class = detect_pipeline_kind(model_dir, pipeline_kind)
+        self.sample_rate = 44100
+        self.pipe: Any = None
+        self.load_error: str | None = None
+        self.ready = threading.Event()
+        self.infer_lock = threading.Lock()
+        self.video_jobs: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self.video_jobs_lock = threading.Lock()
+
+    def load(self) -> None:
+        def _load_cls(cls: Any) -> Any:
+            try:
+                return cls.from_pretrained(
+                    self.model_dir,
+                    dtype=torch.bfloat16,
+                    local_files_only=True,
+                )
+            except TypeError:
+                return cls.from_pretrained(
+                    self.model_dir,
+                    torch_dtype=torch.bfloat16,
+                    local_files_only=True,
+                )
+
+        try:
+            if self.resolved_kind == "audio":
+                cls = (
+                    (getattr(diffusers, self.pipeline_class, None) if self.pipeline_class else None)
+                    or getattr(diffusers, "StableAudioPipeline", None)
+                    or diffusers.DiffusionPipeline
+                )
+                pipe = _load_cls(cls)
+                vae = getattr(pipe, "vae", None)
+                sr = getattr(vae, "sampling_rate", None) or getattr(pipe, "sampling_rate", None) or 44100
+                self.sample_rate = int(sr)
+            elif self.resolved_kind == "video":
+                cls = (
+                    (getattr(diffusers, self.pipeline_class, None) if self.pipeline_class else None)
+                    or getattr(diffusers, "WanPipeline", None)
+                    or getattr(diffusers, "LTXPipeline", None)
+                    or diffusers.DiffusionPipeline
+                )
+                pipe = _load_cls(cls)
+            else:
+                cls = (
+                    (getattr(diffusers, self.pipeline_class, None) if self.pipeline_class else None)
+                    or getattr(diffusers, "QwenImage21Pipeline", None)
+                    or diffusers.DiffusionPipeline
+                )
+                pipe = _load_cls(cls)
+            if self.offload == "model":
+                pipe.enable_model_cpu_offload()
+            else:
+                pipe.to("cuda")
+            self.pipe = pipe
+        except Exception as exc:  # noqa: BLE001
+            self.load_error = f"{type(exc).__name__}: {exc}"
+            print(f"rh-diffusers-serve: cannot load model: {self.load_error}", file=sys.stderr, flush=True)
+        finally:
+            self.ready.set()
+
+
+def build_app(state: ServerState) -> FastAPI:
+    app = FastAPI(title="rh-diffusers-serve")
+
+    @app.get("/health")
+    def health() -> JSONResponse:
+        if state.load_error is not None:
+            return JSONResponse({"status": "error", "error": state.load_error}, status_code=500)
+        if not state.ready.is_set() or state.pipe is None:
+            return JSONResponse({"status": "loading"}, status_code=503)
+        return JSONResponse({"status": "ok"})
+
+    @app.get("/version")
+    def version() -> dict[str, str]:
+        return {"version": VERSION}
+
+    @app.get("/v1/models")
+    def list_models() -> dict[str, Any]:
+        return {
+            "object": "list",
+            "data": [
+                {
+                    "id": state.served_name,
+                    "object": "model",
+                    "owned_by": "roundhouse",
+                }
+            ],
+        }
+
+    @app.post("/v1/images/generations")
+    async def images_generations(req: Request) -> JSONResponse:
+        if state.load_error is not None:
+            raise HTTPException(status_code=500, detail=state.load_error)
+        if not state.ready.is_set() or state.pipe is None:
+            raise HTTPException(status_code=503, detail="model still loading")
+        if state.resolved_kind != "image":
+            raise HTTPException(
+                status_code=400,
+                detail=f"loaded {state.resolved_kind} pipeline cannot serve /v1/images/generations",
+            )
+
+        body: dict[str, Any] = await req.json()
+        prompt = body.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise HTTPException(status_code=400, detail="prompt is required")
+
+        n = int(body.get("n") or 1)
+        if not (1 <= n <= 10):
+            raise HTTPException(status_code=400, detail="n must be between 1 and 10")
+
+        response_format = body.get("response_format") or "b64_json"
+        if response_format != "b64_json":
+            raise HTTPException(status_code=400, detail="only b64_json is supported")
+
+        try:
+            width, height = parse_size(body.get("size"), state.default_size)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        raw_refs = body.get("images") or body.get("reference_images")
+        cond_images: list[Image.Image] | None = None
+        if raw_refs is not None:
+            if isinstance(raw_refs, str):
+                raw_refs = [raw_refs]
+            if not isinstance(raw_refs, list):
+                raise HTTPException(status_code=400, detail="images must be a list of base64 PNG strings")
+            cond_images = [decode_b64_image(x) for x in raw_refs]
+
+        seed = body.get("seed")
+        use_kv_cache = bool(body.get("use_kv_cache", True))
+        true_cfg_scale = float(body.get("true_cfg_scale", 1.0))
+        negative_prompt = body.get("negative_prompt")
+        num_inference_steps = body.get("num_inference_steps")
+
+        kwargs: dict[str, Any] = {
+            "prompt": prompt,
+            "width": width,
+            "height": height,
+            "num_images_per_prompt": n,
+            "use_kv_cache": use_kv_cache,
+            "true_cfg_scale": true_cfg_scale,
+            "output_resolution": max(width, height, 1024),
+        }
+        if cond_images:
+            kwargs["image"] = cond_images if len(cond_images) > 1 else cond_images[0]
+        if isinstance(negative_prompt, str) and negative_prompt.strip():
+            kwargs["negative_prompt"] = negative_prompt
+        if num_inference_steps is not None:
+            # Explicit override clears saved sample_sigmas effect only if sigmas were also cleared;
+            # keep default 8-step turbo schedule when omitted.
+            kwargs["num_inference_steps"] = int(num_inference_steps)
+        if seed is not None:
+            kwargs["generator"] = torch.Generator("cpu").manual_seed(int(seed) & 0x7FFF_FFFF_FFFF_FFFF)
+
+        with state.infer_lock, torch.inference_mode():
+            out = state.pipe(**kwargs)
+
+        data_items: list[dict[str, str]] = []
+        for img in out.images:
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            data_items.append({"b64_json": base64.b64encode(buf.getvalue()).decode("ascii")})
+
+        return JSONResponse({"created": int(time.time()), "data": data_items})
+
+    async def _run_image_transform(req: Request, *, require_prompt: bool) -> JSONResponse:
+        endpoint = "/v1/images/edits" if require_prompt else "/v1/images/variations"
+        if state.load_error is not None:
+            raise HTTPException(status_code=500, detail=state.load_error)
+        if not state.ready.is_set() or state.pipe is None:
+            raise HTTPException(status_code=503, detail="model still loading")
+        if state.resolved_kind != "image":
+            raise HTTPException(
+                status_code=400,
+                detail=f"loaded {state.resolved_kind} pipeline cannot serve {endpoint}",
+            )
+
+        form = await req.form()
+
+        def _text(key: str) -> str | None:
+            v = form.get(key)
+            return v.strip() if isinstance(v, str) and v.strip() else None
+
+        prompt = _text("prompt")
+        if require_prompt and not prompt:
+            raise HTTPException(status_code=400, detail="prompt is required")
+        if not require_prompt and prompt is not None:
+            raise HTTPException(status_code=400, detail="prompt is not accepted on variations")
+
+        def _parse_num(raw: str | None, name: str, parser: Any, *, min_val: float | None = None, max_val: float | None = None, gt_zero: bool = False) -> Any:
+            if raw is None:
+                return None
+            try:
+                val = parser(raw)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=f"invalid `{name}`: {exc}") from exc
+            if isinstance(val, float) and not math.isfinite(val):
+                raise HTTPException(status_code=400, detail=f"`{name}` must be finite")
+            if gt_zero and val <= 0:
+                raise HTTPException(status_code=400, detail=f"`{name}` must be positive")
+            if min_val is not None and val < min_val:
+                raise HTTPException(status_code=400, detail=f"`{name}` must be >= {min_val}")
+            if max_val is not None and val > max_val:
+                raise HTTPException(status_code=400, detail=f"`{name}` must be <= {max_val}")
+            return val
+
+        def _decode_part(raw_bytes: bytes, *, preserve_alpha: bool = False) -> Image.Image:
+            try:
+                return _decode_upload_image(raw_bytes, preserve_alpha=preserve_alpha)
+            except (ValueError, OSError) as exc:
+                raise HTTPException(status_code=400, detail=f"invalid image upload: {exc}") from exc
+
+        raw_images: list[Image.Image] = []
+        if hasattr(form, "multi_items"):
+            items = list(form.multi_items())
+        else:
+            items = list(form.items())
+        for k, v in items:
+            if k in ("image", "image[]") and hasattr(v, "read"):
+                raw_images.append(_decode_part(await v.read()))
+        if not raw_images:
+            raise HTTPException(status_code=400, detail="at least one image upload is required")
+        if not require_prompt and len(raw_images) > 1:
+            raise HTTPException(status_code=400, detail="variations accepts a single image only")
+
+        mask_img: Image.Image | None = None
+        mask_part = form.get("mask")
+        if mask_part is not None and hasattr(mask_part, "read"):
+            if not require_prompt:
+                raise HTTPException(status_code=400, detail="mask is not accepted on variations")
+            mask_img = _decode_part(await mask_part.read(), preserve_alpha=True)
+
+        n = _parse_num(_text("n") or "1", "n", int, min_val=1, max_val=10)
+
+        response_format = _text("response_format") or "b64_json"
+        if response_format != "b64_json":
+            raise HTTPException(status_code=400, detail="only b64_json is supported")
+
+        try:
+            width, height = resolve_edit_size(
+                _text("size"), raw_images[0].size, state.default_size
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        sig_obj = inspect.signature(state.pipe.__call__)
+        params = sig_obj.parameters
+        has_kwargs = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+
+        def _accepts(name: str, *, explicit_only: bool = False) -> bool:
+            return name in params if explicit_only else (has_kwargs or name in params)
+
+        kwargs: dict[str, Any] = {}
+        if require_prompt:
+            kwargs["prompt"] = prompt
+        elif _accepts("prompt", explicit_only=True):
+            kwargs["prompt"] = ""
+        if _accepts("image"):
+            kwargs["image"] = raw_images if len(raw_images) > 1 else raw_images[0]
+        if mask_img is not None and _accepts("mask_image"):
+            kwargs["mask_image"] = mask_img
+        if _accepts("width"):
+            kwargs["width"] = width
+        if _accepts("height"):
+            kwargs["height"] = height
+        if _accepts("num_images_per_prompt"):
+            kwargs["num_images_per_prompt"] = n
+        if _accepts("output_resolution", explicit_only=True):
+            kwargs["output_resolution"] = max(width, height, 1024)
+
+        steps_val = _parse_num(
+            _text("num_inference_steps") or _text("steps"),
+            "num_inference_steps",
+            int,
+            min_val=1,
+        )
+        if steps_val is not None and _accepts("num_inference_steps"):
+            kwargs["num_inference_steps"] = steps_val
+        guidance_val = _parse_num(
+            _text("guidance_scale") or _text("cfg_scale"),
+            "guidance_scale",
+            float,
+            gt_zero=True,
+        )
+        if guidance_val is not None and _accepts("guidance_scale"):
+            kwargs["guidance_scale"] = guidance_val
+        strength_val = _parse_num(
+            _text("strength"),
+            "strength",
+            float,
+            gt_zero=True,
+            max_val=1.0,
+        )
+        if strength_val is not None and _accepts("strength"):
+            kwargs["strength"] = strength_val
+        neg = _text("negative_prompt")
+        if neg is not None and _accepts("negative_prompt"):
+            kwargs["negative_prompt"] = neg
+        seed_val = _parse_num(_text("seed"), "seed", int)
+        if seed_val is not None and _accepts("generator"):
+            kwargs["generator"] = torch.Generator("cpu").manual_seed(
+                seed_val & 0x7FFF_FFFF_FFFF_FFFF
+            )
+
+        with state.infer_lock, torch.inference_mode():
+            out = state.pipe(**kwargs)
+
+        data_items: list[dict[str, str]] = []
+        for img in out.images:
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            data_items.append({"b64_json": base64.b64encode(buf.getvalue()).decode("ascii")})
+
+        return JSONResponse({"created": int(time.time()), "data": data_items})
+
+    @app.post("/v1/images/edits")
+    async def images_edits(req: Request) -> JSONResponse:
+        return await _run_image_transform(req, require_prompt=True)
+
+    @app.post("/v1/images/variations")
+    async def images_variations(req: Request) -> JSONResponse:
+        return await _run_image_transform(req, require_prompt=False)
+
+    @app.post("/v1/audio/generations")
+    async def audio_generations(req: Request) -> Response:
+        if state.load_error is not None:
+            raise HTTPException(status_code=500, detail=state.load_error)
+        if not state.ready.is_set() or state.pipe is None:
+            raise HTTPException(status_code=503, detail="model still loading")
+        if state.resolved_kind != "audio":
+            raise HTTPException(
+                status_code=400,
+                detail=f"loaded {state.resolved_kind} pipeline cannot serve /v1/audio/generations",
+            )
+
+        body: dict[str, Any] = await req.json()
+        prompt = body.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise HTTPException(status_code=400, detail="prompt is required")
+
+        n = int(body.get("n") or 1)
+        if not (1 <= n <= 8):
+            raise HTTPException(status_code=400, detail="n must be between 1 and 8")
+
+        response_format = (body.get("response_format") or "wav").strip()
+        if response_format not in ("wav", "pcm", "b64_json"):
+            raise HTTPException(
+                status_code=400,
+                detail="response_format must be wav, pcm or b64_json",
+            )
+
+        duration_raw = body.get("duration_seconds")
+        duration_seconds = float(duration_raw) if duration_raw is not None else 10.0
+        if duration_seconds <= 0:
+            raise HTTPException(status_code=400, detail="duration_seconds must be positive")
+
+        seed_raw = body.get("seed")
+        seed = (
+            int(seed_raw) if seed_raw is not None else random.getrandbits(63)
+        ) & 0x7FFF_FFFF_FFFF_FFFF
+
+        sig = inspect.signature(state.pipe.__call__).parameters
+        kwargs: dict[str, Any] = {"prompt": prompt}
+        neg = body.get("negative_prompt")
+        if isinstance(neg, str) and neg.strip() and "negative_prompt" in sig:
+            kwargs["negative_prompt"] = neg
+        if "audio_end_in_s" in sig:
+            if "audio_start_in_s" in sig:
+                kwargs["audio_start_in_s"] = 0.0
+            kwargs["audio_end_in_s"] = duration_seconds
+        elif "audio_duration" in sig:
+            kwargs["audio_duration"] = duration_seconds
+        elif "duration" in sig:
+            kwargs["duration"] = duration_seconds
+        steps = body.get("steps")
+        if steps is not None:
+            if "num_inference_steps" in sig:
+                kwargs["num_inference_steps"] = int(steps)
+            elif "infer_step" in sig:
+                kwargs["infer_step"] = int(steps)
+        guidance = body.get("guidance_scale")
+        if guidance is not None and "guidance_scale" in sig:
+            kwargs["guidance_scale"] = float(guidance)
+        lyrics = body.get("lyrics")
+        if isinstance(lyrics, str) and "lyrics" in sig:
+            kwargs["lyrics"] = lyrics
+        instrumental = body.get("instrumental")
+        if instrumental is not None and "instrumental" in sig:
+            kwargs["instrumental"] = bool(instrumental)
+
+        waves: list[Any] = []
+        with state.infer_lock, torch.inference_mode():
+            if "num_waveforms_per_prompt" in sig:
+                call_kwargs = dict(kwargs)
+                call_kwargs["num_waveforms_per_prompt"] = n
+                if "generator" in sig:
+                    call_kwargs["generator"] = torch.Generator("cpu").manual_seed(seed)
+                out = state.pipe(**call_kwargs)
+                raw = getattr(out, "audios", None)
+                if raw is None:
+                    raw = out[0] if isinstance(out, (tuple, list)) else out
+                waves = list(raw) if isinstance(raw, (list, tuple)) else [raw[i] for i in range(raw.shape[0])]
+            else:
+                for i in range(n):
+                    call_kwargs = dict(kwargs)
+                    if "generator" in sig:
+                        call_kwargs["generator"] = torch.Generator("cpu").manual_seed(
+                            (seed + i) & 0x7FFF_FFFF_FFFF_FFFF
+                        )
+                    out = state.pipe(**call_kwargs)
+                    raw = getattr(out, "audios", None)
+                    if raw is None:
+                        raw = out[0] if isinstance(out, (tuple, list)) else out
+                    waves.append(raw[0] if isinstance(raw, (list, tuple)) or getattr(raw, "ndim", 1) > 2 else raw)
+
+        item_fmt = "pcm" if response_format == "pcm" else "wav"
+        if n == 1 and response_format in ("wav", "pcm"):
+            audio_bytes, dur_s = _encode_audio_pcm16(
+                waves[0], state.sample_rate, fmt=item_fmt
+            )
+            media_type = "audio/pcm" if item_fmt == "pcm" else "audio/wav"
+            return Response(
+                content=audio_bytes,
+                media_type=media_type,
+                headers={
+                    "X-Roundhouse-Seed": str(seed),
+                    "X-Roundhouse-Duration-Ms": str(int(round(dur_s * 1000.0))),
+                },
+            )
+
+        items: list[dict[str, Any]] = []
+        total_dur = 0.0
+        for idx, wave_data in enumerate(waves):
+            audio_bytes, dur_s = _encode_audio_pcm16(
+                wave_data, state.sample_rate, fmt=item_fmt
+            )
+            total_dur += dur_s
+            clip_seed = (seed + idx) & 0x7FFF_FFFF_FFFF_FFFF
+            items.append(
+                {
+                    "index": idx,
+                    "b64_json": base64.b64encode(audio_bytes).decode("ascii"),
+                    "format": item_fmt,
+                    "duration_seconds": round(dur_s, 3),
+                    "sample_rate": state.sample_rate,
+                    "seed": clip_seed,
+                }
+            )
+        return JSONResponse(
+            {
+                "created": int(time.time()),
+                "model": state.served_name,
+                "data": items,
+                "usage": {
+                    "clips": len(items),
+                    "output_audio_seconds": round(total_dur, 3),
+                },
+            },
+            headers={
+                "X-Roundhouse-Seed": str(seed),
+                "X-Roundhouse-Duration-Ms": str(int(round(total_dur * 1000.0))),
+            },
+        )
+
+    def _normalize_video_frames(raw: Any) -> list[Any]:
+        if raw is None:
+            return []
+        if isinstance(raw, (list, tuple)):
+            if raw and isinstance(raw[0], (list, tuple)):
+                raw = raw[0]
+            out: list[Any] = []
+            for item in raw:
+                if hasattr(item, "save"):
+                    out.append(item)
+                else:
+                    out.extend(_normalize_video_frames(item))
+            return out
+
+        arr = raw
+        if torch.is_tensor(arr) or hasattr(arr, "detach"):
+            arr = arr.detach().cpu()
+            if hasattr(arr, "float"):
+                arr = arr.float()
+            arr = arr.numpy()
+        if hasattr(arr, "shape") and hasattr(arr, "astype"):
+            import numpy as np
+
+            a = np.asarray(arr)
+            if a.ndim == 5:
+                a = a[0]
+            if a.ndim == 4:
+                if a.shape[1] in (1, 3, 4) and a.shape[3] not in (1, 3, 4):
+                    a = np.transpose(a, (0, 2, 3, 1))
+                frames_list = [a[i] for i in range(a.shape[0])]
+            elif a.ndim == 3:
+                frames_list = [a]
+            else:
+                return []
+
+            out_imgs: list[Any] = []
+            for fr in frames_list:
+                f = fr
+                if f.ndim == 3 and f.shape[0] in (1, 3, 4) and f.shape[2] not in (1, 3, 4):
+                    f = np.transpose(f, (1, 2, 0))
+                if f.dtype != np.uint8:
+                    f_f = f.astype("float32")
+                    f_min = float(f_f.min()) if f_f.size else 0.0
+                    f_max = float(f_f.max()) if f_f.size else 0.0
+                    if f_min < 0.0:
+                        f_f = (f_f * 0.5 + 0.5).clip(0.0, 1.0) * 255.0
+                    elif f_max <= 1.0 + 1e-5:
+                        f_f = f_f.clip(0.0, 1.0) * 255.0
+                    else:
+                        f_f = f_f.clip(0.0, 255.0)
+                    f = f_f.round().astype("uint8")
+                if f.ndim == 3 and f.shape[-1] == 1:
+                    f = np.repeat(f, 3, axis=-1)
+                from_arr = getattr(Image, "fromarray", None)
+                if callable(from_arr):
+                    out_imgs.append(from_arr(f))
+                else:
+                    out_imgs.append(f)
+            return out_imgs
+        return []
+
+    def _encode_thumbnail_b64(frames: list[Any]) -> str | None:
+        if not frames:
+            return None
+        first = frames[0]
+        if hasattr(first, "save"):
+            buf = io.BytesIO()
+            first.save(buf, format="PNG")
+            return base64.b64encode(buf.getvalue()).decode("ascii")
+        return None
+
+    def _export_video_mp4_bytes(frames: list[Any], width: int, height: int, fps: int) -> bytes:
+        if not frames:
+            raise RuntimeError("video pipeline returned zero frames")
+
+        export_fn = getattr(getattr(diffusers, "utils", None), "export_to_video", None)
+        if callable(export_fn):
+            with tempfile.NamedTemporaryFile(suffix=".mp4") as tmp:
+                export_fn(frames, tmp.name, fps=fps)
+                with open(tmp.name, "rb") as fh:
+                    data = fh.read()
+                if len(data) >= 12 and data[4:8] == b"ftyp":
+                    return data
+                raise RuntimeError("diffusers.utils.export_to_video produced an invalid MP4 container")
+
+        try:
+            import imageio.v3 as iio  # type: ignore[import-not-found]
+            import numpy as np
+
+            arr = np.stack([np.asarray(fr) for fr in frames], axis=0)
+            with tempfile.NamedTemporaryFile(suffix=".mp4") as tmp:
+                iio.imwrite(tmp.name, arr, fps=fps, codec="libx264")
+                with open(tmp.name, "rb") as fh:
+                    data = fh.read()
+                if len(data) >= 12 and data[4:8] == b"ftyp":
+                    return data
+        except ImportError:
+            pass
+
+        raise RuntimeError(
+            "no real MP4 encoder available (diffusers.utils.export_to_video or imageio required)"
+        )
+
+    def _decode_media_bytes(raw_val: Any, kind: str) -> bytes:
+        if isinstance(raw_val, (bytes, bytearray)):
+            data = bytes(raw_val)
+        elif isinstance(raw_val, str):
+            s = raw_val.strip()
+            if s.startswith("data:") and "," in s:
+                s = s.split(",", 1)[1]
+            try:
+                data = base64.b64decode(s, validate=False)
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(status_code=400, detail=f"invalid base64 {kind}: {exc}") from exc
+        else:
+            raise HTTPException(status_code=400, detail=f"unsupported {kind} payload type")
+        if not data:
+            raise HTTPException(status_code=400, detail=f"{kind} upload is empty")
+        return data
+
+    def _decode_video_frames(data: bytes) -> list[Any]:
+        load_fn = getattr(getattr(diffusers, "utils", None), "load_video", None)
+        suffix = ".webm" if data[:4] == b"\x1a\x45\xdf\xa3" else ".mp4"
+        with tempfile.NamedTemporaryFile(suffix=suffix) as tmp:
+            tmp.write(data)
+            tmp.flush()
+            if callable(load_fn):
+                try:
+                    frames = load_fn(tmp.name)
+                except Exception as exc:  # noqa: BLE001
+                    raise HTTPException(status_code=400, detail=f"invalid video: {exc}") from exc
+                if not frames:
+                    raise HTTPException(status_code=400, detail="video input contained zero frames")
+                return list(frames)
+            try:
+                import imageio.v3 as iio  # type: ignore[import-not-found]
+
+                frames = [
+                    Image.fromarray(f) if hasattr(Image, "fromarray") else f
+                    for f in iio.imiter(tmp.name)
+                ]
+                if not frames:
+                    raise HTTPException(status_code=400, detail="video input contained zero frames")
+                return frames
+            except ImportError:
+                pass
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(status_code=400, detail=f"invalid video: {exc}") from exc
+        raise HTTPException(
+            status_code=400,
+            detail="video frame decoder unavailable (diffusers.utils.load_video or imageio required)",
+        )
+
+    def _prune_video_jobs_locked(self_now: float) -> None:
+        expired = [
+            jid
+            for jid, rec in state.video_jobs.items()
+            if rec.get("finished_at") is not None
+            and (self_now - float(rec["finished_at"])) > VIDEO_JOB_TTL_SECONDS
+        ]
+        for jid in expired:
+            state.video_jobs.pop(jid, None)
+        while len(state.video_jobs) > MAX_RETAINED_VIDEO_JOBS:
+            victim = next(
+                (jid for jid, rec in state.video_jobs.items() if rec.get("finished_at") is not None),
+                None,
+            )
+            if victim is None:
+                break
+            state.video_jobs.pop(victim, None)
+
+    def _public_video_record(rec: dict[str, Any]) -> dict[str, Any]:
+        hidden = {"bytes", "cancel_event", "done_event", "events_cond", "events", "finished_at"}
+        return {k: v for k, v in rec.items() if k not in hidden}
+
+    async def _populate_video_form(body: dict[str, Any], form_data: Any) -> None:
+        refs: list[str] = []
+        items = form_data.multi_items() if hasattr(form_data, "multi_items") else list(form_data.items())
+        for key, val in items:
+            if hasattr(val, "read"):
+                raw = await val.read()
+                b64 = base64.b64encode(raw).decode("ascii")
+                target_key = "image" if key == "input_reference" else key
+                if target_key in ("frame_images", "frame_images[]", "reference_images", "reference_images[]"):
+                    refs.append(f"data:image/png;base64,{b64}")
+                elif target_key in ("audio", "audio_input"):
+                    body["audio"] = raw
+                elif target_key == "video":
+                    body["video"] = raw
+                else:
+                    body[target_key] = f"data:image/png;base64,{b64}"
+            else:
+                text_val = str(val)
+                if key in ("frame_images", "frame_images[]", "reference_images", "reference_images[]"):
+                    refs.append(text_val)
+                elif key in ("fps", "num_frames", "steps", "seed"):
+                    try:
+                        body[key] = int(text_val)
+                    except ValueError:
+                        body[key] = text_val
+                elif key in ("seconds", "guidance_scale", "strength", "flow_shift"):
+                    try:
+                        body[key] = float(text_val)
+                    except ValueError:
+                        body[key] = text_val
+                elif key in ("stream", "progressive_stream", "generate_audio"):
+                    body[key] = text_val.strip().lower() in ("1", "true", "yes")
+                else:
+                    body[key] = text_val
+        if refs:
+            existing = body.get("reference_images")
+            merged = list(existing) if isinstance(existing, list) else []
+            merged.extend(refs)
+            body["reference_images"] = merged
+
+    async def _handle_video_submit(
+        req: Request, mode: str, *, parent_job_id: str | None = None
+    ) -> Response:
+        if state.load_error is not None:
+            raise HTTPException(status_code=500, detail=state.load_error)
+        if not state.ready.is_set() or state.pipe is None:
+            raise HTTPException(status_code=503, detail="model still loading")
+        if state.resolved_kind != "video":
+            raise HTTPException(
+                status_code=400,
+                detail=f"loaded {state.resolved_kind} pipeline cannot serve /v1/videos",
+            )
+
+        ct = ""
+        if hasattr(req, "headers"):
+            ct = str(req.headers.get("content-type", "") or "").lower()
+        body: dict[str, Any] = {}
+        if "multipart/form-data" in ct:
+            form_data = await req.form()
+            await _populate_video_form(body, form_data)
+        else:
+            parsed_json = await req.json()
+            if isinstance(parsed_json, dict):
+                body = parsed_json
+            elif hasattr(req, "form"):
+                form_data = await req.form()
+                await _populate_video_form(body, form_data)
+        if parent_job_id and not body.get("source_video_id"):
+            body["source_video_id"] = parent_job_id
+
+        prompt = body.get("prompt") or ""
+        if not isinstance(prompt, str) or (
+            mode == "generate" and not prompt.strip() and not body.get("image")
+        ):
+            raise HTTPException(status_code=400, detail="prompt or image is required")
+
+        try:
+            width, height = parse_size(body.get("size"), "1280x720")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        fps = max(int(body.get("fps") or 24), 1)
+        seconds = float(body.get("seconds") or 4.0)
+        num_frames = int(body.get("num_frames") or max(1, round(seconds * fps)))
+        seed_raw = body.get("seed")
+        seed = (
+            int(seed_raw) if seed_raw is not None else random.getrandbits(63)
+        ) & 0x7FFF_FFFF_FFFF_FFFF
+
+        effective_mode = str(body.get("mode") or mode).strip().lower()
+        sig_obj = inspect.signature(state.pipe.__call__)
+        sig = sig_obj.parameters
+        has_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.values())
+
+        def _accepts(name: str, *, explicit_only: bool = False) -> bool:
+            return name in sig if explicit_only else (has_kwargs or name in sig)
+
+        if (
+            effective_mode in ("inpaint", "outpaint", "dub", "retake", "remix", "extend")
+            and not _accepts("mode", explicit_only=True)
+        ):
+            if effective_mode == "remix" and (
+                body.get("video") is not None
+                or body.get("source_video_id") is not None
+                or body.get("remixed_from_video_id") is not None
+            ):
+                pass
+            elif effective_mode == "extend" and _accepts("video") and (
+                body.get("video") is not None
+                or body.get("source_video_id") is not None
+                or body.get("remixed_from_video_id") is not None
+            ):
+                pass
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"loaded video pipeline does not support `{effective_mode}` mode",
+                )
+
+        kwargs: dict[str, Any] = {"prompt": prompt}
+        if _accepts("mode"):
+            kwargs["mode"] = effective_mode
+        if isinstance(body.get("negative_prompt"), str) and _accepts("negative_prompt"):
+            kwargs["negative_prompt"] = body["negative_prompt"]
+        if _accepts("width"):
+            kwargs["width"] = width
+        if _accepts("height"):
+            kwargs["height"] = height
+        if _accepts("num_frames"):
+            kwargs["num_frames"] = num_frames
+
+        total_steps = int(body["steps"]) if body.get("steps") is not None else None
+        if total_steps is not None:
+            if total_steps <= 0:
+                raise HTTPException(status_code=400, detail="steps must be >= 1")
+            if _accepts("num_inference_steps"):
+                kwargs["num_inference_steps"] = total_steps
+
+        if body.get("guidance_scale") is not None and _accepts("guidance_scale"):
+            kwargs["guidance_scale"] = float(body["guidance_scale"])
+
+        if body.get("strength") is not None:
+            st_val = float(body["strength"])
+            if not math.isfinite(st_val) or st_val <= 0.0 or st_val > 1.0:
+                raise HTTPException(status_code=400, detail="strength must be in (0, 1]")
+            if _accepts("strength"):
+                kwargs["strength"] = st_val
+
+        flow_shift_val: float | None = None
+        if body.get("flow_shift") is not None:
+            fs_val = float(body["flow_shift"])
+            if not math.isfinite(fs_val) or fs_val <= 0.0:
+                raise HTTPException(status_code=400, detail="flow_shift must be > 0")
+            if _accepts("flow_shift"):
+                kwargs["flow_shift"] = fs_val
+            else:
+                flow_shift_val = fs_val
+
+        if body.get("image"):
+            if not _accepts("image"):
+                raise HTTPException(
+                    status_code=400, detail="loaded video pipeline does not accept `image`"
+                )
+            try:
+                kwargs["image"] = decode_b64_image(str(body["image"]))
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(status_code=400, detail=f"invalid image: {exc}") from exc
+
+        if body.get("last_frame"):
+            try:
+                decoded_lf = decode_b64_image(str(body["last_frame"]))
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(status_code=400, detail=f"invalid last_frame: {exc}") from exc
+            if _accepts("last_frame"):
+                kwargs["last_frame"] = decoded_lf
+            elif _accepts("end_image"):
+                kwargs["end_image"] = decoded_lf
+            else:
+                raise HTTPException(
+                    status_code=400, detail="loaded video pipeline does not accept `last_frame`"
+                )
+
+        if body.get("mask"):
+            try:
+                decoded_mask = decode_b64_image(str(body["mask"]))
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(status_code=400, detail=f"invalid mask: {exc}") from exc
+            if _accepts("mask"):
+                kwargs["mask"] = decoded_mask
+            elif _accepts("mask_image"):
+                kwargs["mask_image"] = decoded_mask
+            else:
+                raise HTTPException(
+                    status_code=400, detail="loaded video pipeline does not accept `mask`"
+                )
+
+        raw_video_bytes: bytes | None = None
+        if body.get("video") is not None:
+            raw_video_bytes = _decode_media_bytes(body["video"], "video")
+        else:
+            src_id = body.get("source_video_id") or body.get("remixed_from_video_id")
+            if isinstance(src_id, str) and src_id.strip():
+                with state.video_jobs_lock:
+                    src_rec = state.video_jobs.get(src_id.strip())
+                    raw_video_bytes = src_rec.get("bytes") if src_rec else None
+                if raw_video_bytes is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"source video job `{src_id.strip()}` not found or expired",
+                    )
+
+        if raw_video_bytes is not None:
+            if not _accepts("video"):
+                raise HTTPException(
+                    status_code=400, detail="loaded video pipeline does not accept `video`"
+                )
+            kwargs["video"] = _decode_video_frames(raw_video_bytes)
+
+        if isinstance(body.get("frame_images"), list) and body["frame_images"]:
+            if not _accepts("frame_images"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="loaded video pipeline does not accept `frame_images`",
+                )
+            decoded_frames = []
+            for item in body["frame_images"]:
+                img_val = item.get("image") or item.get("url") if isinstance(item, dict) else item
+                try:
+                    decoded_frames.append(decode_b64_image(str(img_val)))
+                except Exception as exc:  # noqa: BLE001
+                    raise HTTPException(
+                        status_code=400, detail=f"invalid frame_images entry: {exc}"
+                    ) from exc
+            kwargs["frame_images"] = decoded_frames
+
+        if isinstance(body.get("reference_images"), list) and body["reference_images"]:
+            if not _accepts("reference_images"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="loaded video pipeline does not accept `reference_images`",
+                )
+            kwargs["reference_images"] = [
+                decode_b64_image(str(item)) for item in body["reference_images"]
+            ]
+
+        audio_payload = body.get("audio") if body.get("audio") is not None else body.get("audio_url")
+        if audio_payload is not None:
+            decoded_audio = _decode_media_bytes(audio_payload, "audio")
+            if _accepts("audio"):
+                kwargs["audio"] = decoded_audio
+            elif _accepts("audio_url"):
+                kwargs["audio_url"] = decoded_audio
+            else:
+                raise HTTPException(
+                    status_code=400, detail="loaded video pipeline does not accept `audio`"
+                )
+
+        if _accepts("generator"):
+            kwargs["generator"] = torch.Generator("cpu").manual_seed(seed)
+
+        vid_id = f"vid_{int(time.time() * 1000):x}{seed & 0xFFFF:04x}"
+        cancel_event = threading.Event()
+        done_event = threading.Event()
+        events_cond = threading.Condition()
+        seconds_out = round(num_frames / float(fps), 3)
+        record: dict[str, Any] = {
+            "id": vid_id,
+            "object": "video",
+            "model": state.served_name,
+            "status": "in_progress",
+            "progress": 0,
+            "size": f"{width}x{height}",
+            "fps": fps,
+            "seconds": seconds_out,
+            "has_audio": False,
+            "cancel_event": cancel_event,
+            "done_event": done_event,
+            "events_cond": events_cond,
+            "events": [],
+            "finished_at": None,
+        }
+        with state.video_jobs_lock:
+            _prune_video_jobs_locked(time.time())
+            active_count = sum(
+                1 for rec in state.video_jobs.values() if rec.get("finished_at") is None
+            )
+            if active_count >= MAX_RETAINED_VIDEO_JOBS:
+                raise HTTPException(status_code=429, detail="video job queue is full")
+            state.video_jobs[vid_id] = record
+            _prune_video_jobs_locked(time.time())
+
+        def _emit_event(payload: dict[str, Any]) -> None:
+            with events_cond:
+                record["events"].append(payload)
+                events_cond.notify_all()
+
+        _emit_event(
+            {
+                "id": vid_id,
+                "object": "video",
+                "status": "in_progress",
+                "progress": 0,
+                "stage": "queued",
+            }
+        )
+
+        def _on_step_end(*cb_args: Any, **cb_kwargs: Any) -> Any:
+            if cancel_event.is_set():
+                raise _VideoCancelled("video job cancelled")
+            step_idx = 0
+            if len(cb_args) >= 2 and isinstance(cb_args[1], int):
+                step_idx = cb_args[1]
+            elif isinstance(cb_kwargs.get("step_index"), int):
+                step_idx = cb_kwargs["step_index"]
+            denom = max(total_steps or 1, 1)
+            step_num = step_idx + 1
+            pct = min(95, max(1, int((step_num * 90) / denom)))
+            record["progress"] = pct
+            record["step"] = step_num
+            if total_steps is not None:
+                record["total_steps"] = total_steps
+            ev: dict[str, Any] = {
+                "id": vid_id,
+                "object": "video",
+                "status": "in_progress",
+                "progress": pct,
+                "step": step_num,
+                "stage": "denoising",
+            }
+            if total_steps is not None:
+                ev["total_steps"] = total_steps
+            _emit_event(ev)
+            if len(cb_args) >= 4:
+                return cb_args[3]
+            return cb_kwargs.get("callback_kwargs", {})
+
+        if _accepts("callback_on_step_end"):
+            kwargs["callback_on_step_end"] = _on_step_end
+
+        def _run_job() -> None:
+            try:
+                if cancel_event.is_set():
+                    raise _VideoCancelled("video job cancelled")
+                with state.infer_lock, torch.inference_mode():
+                    if cancel_event.is_set():
+                        raise _VideoCancelled("video job cancelled")
+                    if flow_shift_val is not None:
+                        sched = getattr(state.pipe, "scheduler", None)
+                        reg = getattr(sched, "register_to_config", None)
+                        if callable(reg):
+                            reg(flow_shift=flow_shift_val)
+                        elif hasattr(sched, "config") and hasattr(sched.config, "__setitem__"):
+                            sched.config["flow_shift"] = flow_shift_val
+                    out = state.pipe(**kwargs)
+                    raw_frames = getattr(out, "frames", None)
+                    if raw_frames is None:
+                        raw_frames = out[0] if isinstance(out, (tuple, list)) else []
+                    frames = _normalize_video_frames(raw_frames)
+                if cancel_event.is_set():
+                    raise _VideoCancelled("video job cancelled")
+                mp4_bytes = _export_video_mp4_bytes(frames, width, height, fps)
+                thumb_b64 = _encode_thumbnail_b64(frames)
+                b64_vid = base64.b64encode(mp4_bytes).decode("ascii")
+                with state.video_jobs_lock:
+                    record["status"] = "completed"
+                    record["progress"] = 100
+                    record["bytes"] = mp4_bytes
+                    record["b64_video"] = b64_vid
+                    if thumb_b64 is not None:
+                        record["thumbnail_b64"] = thumb_b64
+                    record["finished_at"] = time.time()
+                    _prune_video_jobs_locked(record["finished_at"])
+                done_payload = _public_video_record(record)
+                _emit_event(done_payload)
+            except _VideoCancelled:
+                with state.video_jobs_lock:
+                    record["status"] = "cancelled"
+                    record["finished_at"] = time.time()
+                    _prune_video_jobs_locked(record["finished_at"])
+                _emit_event({"id": vid_id, "object": "video", "status": "cancelled"})
+            except Exception as exc:  # noqa: BLE001
+                err_msg = f"{type(exc).__name__}: {exc}"
+                with state.video_jobs_lock:
+                    record["status"] = "failed"
+                    record["error"] = {"message": err_msg}
+                    record["finished_at"] = time.time()
+                    _prune_video_jobs_locked(record["finished_at"])
+                _emit_event({"id": vid_id, "object": "video", "status": "failed", "error": {"message": err_msg}})
+            finally:
+                done_event.set()
+
+        threading.Thread(target=_run_job, name=f"video-{vid_id}", daemon=True).start()
+
+        if body.get("stream"):
+            async def _sse_iter() -> Any:
+                idx = 0
+                try:
+                    while True:
+                        next_ev: dict[str, Any] | None = None
+                        finished = False
+
+                        def _wait_one() -> tuple[dict[str, Any] | None, bool]:
+                            nonlocal idx
+                            with events_cond:
+                                while idx >= len(record["events"]) and not done_event.is_set():
+                                    events_cond.wait(timeout=0.05)
+                                if idx < len(record["events"]):
+                                    ev_item = record["events"][idx]
+                                    idx += 1
+                                    return ev_item, False
+                                return None, done_event.is_set()
+
+                        next_ev, finished = await asyncio.to_thread(_wait_one)
+                        if next_ev is not None:
+                            yield f"data: {json.dumps(next_ev)}\n\n".encode("utf-8")
+                            if next_ev.get("status") in ("completed", "failed", "cancelled"):
+                                break
+                        elif finished:
+                            break
+                finally:
+                    if not done_event.is_set():
+                        cancel_event.set()
+
+            return StreamingResponse(_sse_iter(), media_type="text/event-stream")
+
+        prefer_hdr = ""
+        if hasattr(req, "headers"):
+            prefer_hdr = str(req.headers.get("prefer", "") or "").lower()
+        wait_requested = bool(body.get("wait")) or ("wait" in prefer_hdr)
+        if not wait_requested:
+            with state.video_jobs_lock:
+                pub = _public_video_record(record)
+            return JSONResponse(status_code=202, content=pub)
+
+        await asyncio.to_thread(done_event.wait)
+        with state.video_jobs_lock:
+            status = record.get("status")
+            err = record.get("error")
+            pub = _public_video_record(record)
+        if status == "failed":
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            raise HTTPException(status_code=500, detail=msg)
+        if status == "cancelled":
+            raise HTTPException(status_code=499, detail="video job cancelled")
+        return JSONResponse(pub)
+
+    @app.post("/v1/videos")
+    async def videos_create(req: Request) -> Response:
+        return await _handle_video_submit(req, "generate")
+
+    @app.post("/v1/videos/edits")
+    async def videos_edits(req: Request) -> Response:
+        return await _handle_video_submit(req, "edit")
+
+    @app.post("/v1/videos/extensions")
+    async def videos_extensions(req: Request) -> Response:
+        return await _handle_video_submit(req, "extend")
+
+    @app.post("/v1/videos/{job_id}/remix")
+    async def videos_remix(job_id: str, req: Request) -> Response:
+        return await _handle_video_submit(req, "remix", parent_job_id=job_id)
+
+    @app.get("/v1/videos/{job_id}")
+    def videos_get(job_id: str) -> JSONResponse:
+        with state.video_jobs_lock:
+            rec = state.video_jobs.get(job_id)
+            if rec is None:
+                raise HTTPException(status_code=404, detail="video job not found")
+            pub = {k: v for k, v in _public_video_record(rec).items() if k != "b64_video"}
+        return JSONResponse(pub)
+
+    @app.get("/v1/videos/{job_id}/content")
+    def videos_content(job_id: str) -> Response:
+        with state.video_jobs_lock:
+            rec = state.video_jobs.get(job_id)
+            raw = rec.get("bytes") if rec is not None else None
+        if rec is None or raw is None:
+            raise HTTPException(status_code=404, detail="video job not found")
+        return Response(content=raw, media_type="video/mp4")
+
+    @app.delete("/v1/videos/{job_id}")
+    def videos_delete(job_id: str) -> JSONResponse:
+        with state.video_jobs_lock:
+            rec = state.video_jobs.get(job_id)
+            if rec is None:
+                raise HTTPException(status_code=404, detail="video job not found")
+            cancel_ev = rec.get("cancel_event")
+            if cancel_ev is not None:
+                cancel_ev.set()
+            if rec.get("status") in ("queued", "in_progress"):
+                rec["status"] = "cancelled"
+                rec["finished_at"] = time.time()
+            else:
+                state.video_jobs.pop(job_id, None)
+        return JSONResponse({"id": job_id, "object": "video.deleted", "deleted": True})
+
+    return app
+
+
+def main() -> None:
+    args = parse_args()
+    if not args.model:
+        print("--model is required", file=sys.stderr)
+        sys.exit(2)
+
+    state = ServerState(
+        model_dir=args.model,
+        served_name=args.served_name,
+        offload=args.offload,
+        default_size=args.default_size,
+        pipeline_kind=args.pipeline_kind,
+    )
+    threading.Thread(target=state.load, name="model-loader", daemon=True).start()
+
+    app = build_app(state)
+    listen = args.listen.strip()
+    if listen.startswith("unix:"):
+        uds_path = listen[len("unix:") :]
+        if os.path.exists(uds_path):
+            os.unlink(uds_path)
+        uvicorn.run(app, uds=uds_path, log_level="warning")
+    else:
+        host, port_s = listen.rsplit(":", 1)
+        uvicorn.run(app, host=host, port=int(port_s), log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

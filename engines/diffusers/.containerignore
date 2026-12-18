@@ -1,0 +1,5 @@
+# The build graph, tests, pins and this file are for humans; no image reads them.
+*.mk
+.containerignore
+tests/
+__pycache__/

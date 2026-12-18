@@ -119,6 +119,8 @@ log_has "clean-images follows the registry" "reference=registry.example/rocm-run
 log_has "clean-images covers flm" "reference=registry.example/flm"
 log_has "clean-images covers loom" "reference=registry.example/loom"
 log_has "clean-images covers sdcpp" "reference=registry.example/sdcpp"
+log_has "clean-images covers diffusers" "reference=registry.example/diffusers"
+log_has "clean-images covers vllm-omni" "reference=registry.example/vllm-omni"
 
 echo "== personal overrides (local.mk) =="
 if [ -f local.mk ]; then
@@ -581,6 +583,41 @@ log_has "sdcpp/run vulkan uses render nodes only and SDCPP_IMG override" "--devi
 if grep -q -- "/dev/kfd" "$PODMAN_LOG"; then fail "sdcpp/run vulkan has no /dev/kfd"; else pass "sdcpp/run vulkan has no /dev/kfd"; fi
 run_target sdcpp-run 0 MODEL=model.gguf
 log_has "sdcpp-run is an alias of sdcpp/run" "--name sdcpp-master"
+
+echo "== Diffusers (serve and video extension) on the torch-only image =="
+expect_var DIFFUSERS_IMG localhost/diffusers:0.43.0-rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201
+expect_var DIFFUSERS_IMG localhost/diffusers:0.43.0-rocm10.2.0-gfx1201-video GPU_TARGETS=gfx1201 VARIANT=video
+expect_var DIFFUSERS_IMG registry.example/diffusers:0.43.0-rocm10.2.0-gfx1201 IMAGE_REGISTRY=registry.example GPU_TARGETS=gfx1201
+run_target diffusers 0
+log_has "diffusers builds its own Containerfile from its own context" "--target serve --tag localhost/diffusers:0.43.0-rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201.*--file engines/diffusers/Containerfile.rocm engines/diffusers$"
+log_has "diffusers builds on the torch-only image" "PYTORCH_IMAGE=localhost/pytorch:rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201"
+log_has "diffusers passes wheel version and sha256" "DIFFUSERS_VERSION=0.43.0.*DIFFUSERS_WHL_SHA256=[0-9a-f]\{64\}"
+run_target diffusers/video 0 GPU_TARGETS=gfx1201
+log_has "diffusers/video targets video stage with -video tag" "--target video --tag localhost/diffusers:0.43.0-rocm10.2.0-gfx1201-video"
+run_target diffusers-video 0 GPU_TARGETS=gfx1201
+log_has "diffusers-video aliases diffusers/video" "--target video --tag localhost/diffusers:0.43.0-rocm10.2.0-gfx1201-video"
+run_target diffusers 2 VARIANT=bench
+out_has "diffusers refuses an unknown variant" "DIFFUSERS_VARIANT must be serve or video"
+PODMAN_FAIL="image exists" run_target diffusers 2
+out_has "diffusers refuses to build without the torch-only image" "make pytorch"
+run_target diffusers/run 2
+out_has "diffusers/run requires MODEL" "MODEL=<path"
+run_target diffusers/run 0 VARIANT=video MODEL=wan2.2-ti2v-5b 'EXTRA_ARGS=--offload model'
+log_has "diffusers/run uses shared ROCm flags and video tag" "--device /dev/kfd --device /dev/dri.*ROCR_VISIBLE_DEVICES=0.*localhost/diffusers:0.43.0-rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201-video --listen 127.0.0.1:8090 --model /models/wan2.2-ti2v-5b --offload model"
+
+echo "== vLLM-Omni on the vLLM ROCm image =="
+expect_var VLLM_OMNI_IMG localhost/vllm-omni:0.35.0rc1-rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201
+expect_var VLLM_OMNI_IMG registry.example/vllm-omni:0.35.0rc1-rocm10.2.0-gfx1201 IMAGE_REGISTRY=registry.example GPU_TARGETS=gfx1201
+run_target vllm-omni 0
+log_has "vllm-omni builds its own Containerfile from its own context" "--target serve --tag localhost/vllm-omni:0.35.0rc1-rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201.*--file engines/vllm-omni/Containerfile.rocm engines/vllm-omni$"
+log_has "vllm-omni builds on the vllm image" "VLLM_IMAGE=localhost/vllm:rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201"
+log_has "vllm-omni passes wheel version and sha256" "VLLM_OMNI_VERSION=0.35.0rc1.*VLLM_OMNI_WHL_SHA256=[0-9a-f]\{64\}"
+PODMAN_FAIL="image exists" run_target vllm-omni 2
+out_has "vllm-omni refuses to build without the vllm image" "make vllm"
+run_target vllm-omni/run 2
+out_has "vllm-omni/run requires MODEL" "MODEL=<hf-model-or-path>"
+run_target vllm-omni/run 0 MODEL=/models/wan2.2 'EXTRA_ARGS=--enforce-eager'
+log_has "vllm-omni/run uses shared ROCm flags" "--device /dev/kfd --device /dev/dri.*ROCR_VISIBLE_DEVICES=0.*localhost/vllm-omni:0.35.0rc1-rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201 /models/wan2.2 --host 127.0.0.1 --port 8090 --enforce-eager"
 
 echo "== Containerfiles carry no version pins =="
 # Scratch and output directories are gitignored; walking them would fail the
