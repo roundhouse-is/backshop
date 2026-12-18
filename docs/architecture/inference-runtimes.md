@@ -8,7 +8,7 @@ tags: [architecture, runtimes, llamacpp, vllm, lucebox, trade-offs]
 
 # Inference Runtimes Architecture & Trade-offs
 
-The project supports specialized runtime containers built upon the shared ROCm SDK base lineage: `llamacpp`, `sdcpp` (`stable-diffusion.cpp`), `vllm`, and `lucebox`. `llamacpp` and `sdcpp` are also built for Vulkan (Mesa RADV) outside that lineage, and `loom` (`engines/loom/`) builds HRX Loom on digest-pinned Fedora bases for AMD GPUs (via bundled `libamdf`, no ROCm SDK) and Vulkan 1.3 (Mesa RADV). `infinity` (`engines/infinity/`) serves text and image embeddings on the torch-only image of the vLLM build. Each runtime represents a distinct operational philosophy regarding kernel dispatch, compiler residency, dependency footprint, and concurrency.
+The project supports specialized runtime containers built upon the shared ROCm SDK base lineage: `llamacpp`, `sdcpp` (`stable-diffusion.cpp`), `vllm`, and `lucebox`. `llamacpp` and `sdcpp` are also built for Vulkan (Mesa RADV) outside that lineage, and `loom` (`engines/loom/`) builds HRX Loom on digest-pinned Fedora bases for AMD GPUs (via bundled `libamdf`, no ROCm SDK) and Vulkan 1.3 (Mesa RADV). `infinity` (`engines/infinity/`) and `diffusers` (`engines/diffusers/`, with a layered `-video` extension) run on the torch-only `pytorch` image, and `vllm-omni` (`engines/vllm-omni/`) layers on `vllm` with `VLLM_ROCM_USE_AITER=0`. Each runtime represents a distinct operational philosophy regarding kernel dispatch, compiler residency, dependency footprint, and concurrency.
 
 This document details the architectural mechanisms, memory characteristics, and execution trade-offs of each engine.
 
@@ -51,7 +51,18 @@ Lucebox (`Luce-Org/lucebox`, server binary `luce_server`, formerly `dflash_serve
 `stable-diffusion.cpp` (`sd-server`, `sd-cli`) provides native AOT image generation and image editing for GGUF diffusion models with zero Python dependencies.
 
 - **Backends**: `BACKEND=rocm` (default, `engines/sdcpp/Containerfile.rocm`) compiles HIP/rocBLAS/hipBLASLt device code (`SD_HIPBLAS=ON`) onto `rocm-build` and ships `sd-server` and `sd-cli` on `rocm-runtime`. `BACKEND=vulkan` (`engines/sdcpp/Containerfile.vulkan`) compiles SPIR-V shaders (`SD_VULKAN=ON`) against Koji-pinned Mesa RADV (`VK_DRIVER_FILES` locked to RADV) on `fedora-minimal:45`.
-- **Socket & Headless Build**: Built with vendored WebP (`SD_WEBP=ON`) and without bundled WebUI frontend (`SD_SERVER_BUILD_FRONTEND=OFF`) or OpenSSL (`SD_OPENSSL=OFF`). Supports native UNIX domain sockets when `--listen-ip` ends in `.sock`.
+- **Socket & Headless Build**: Built with vendored WebP and WebM (`SD_WEBP=ON`, `SD_WEBM=ON`, enabling WebM output on `/sdcpp/v1/vid_gen`) and without bundled WebUI frontend (`SD_SERVER_BUILD_FRONTEND=OFF`) or OpenSSL (`SD_OPENSSL=OFF`). Supports native UNIX domain sockets when `--listen-ip` ends in `.sock`.
+
+### 1.5 Diffusers (`engines/diffusers/`)
+
+`rh-diffusers-serve` layers the SHA256-pinned `diffusers` wheel and FastAPI/UDS runtime onto backshop's `pytorch` image (`make pytorch`) in two stages:
+
+- **`serve` (default):** Image generation, editing, variations, and audio pipelines (`accelerate`, `transformers`, `python-multipart`).
+- **`video` (`make diffusers/video`, `-video` tag):** Extends `serve` as a separate layer with H.264 MP4 codecs (`imageio`, `imageio-ffmpeg`, PyAV) and video pipeline helpers (`einops`, `ftfy`, `scipy`, `soundfile`).
+
+### 1.6 vLLM-Omni (`engines/vllm-omni/`)
+
+`vllm-omni` layers the SHA256-pinned `vllm-omni` wheel onto backshop's ROCm `vllm` image (`make vllm`) for multimodal image, audio, and video serving (`/v1/videos*`). It inherits and reinforces `VLLM_ROCM_USE_AITER=0`, `FLASH_ATTENTION_TRITON_AMD_ENABLE=TRUE`, `VLLM_ROCM_USE_SKINNY_GEMM=0`, and sets `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC=0` for RDNA safety and deterministic bf16 convolutions. Its entrypoint is `vllm-omni serve --omni`.
 
 ---
 

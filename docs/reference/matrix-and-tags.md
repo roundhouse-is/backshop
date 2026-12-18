@@ -24,8 +24,10 @@ localhost/llamacpp:vulkan-mesa<mesa-ver>[-<fork-owner>-<fork-repo>]-<ref>[-bench
 localhost/sdcpp:rocm<ver>-<arch>[-<fork-owner>-<fork-repo>]-<ref>
 localhost/sdcpp:vulkan-mesa<mesa-ver>[-<fork-owner>-<fork-repo>]-<ref>
 localhost/vllm:rocm<ver>-<arch>[-<fork-owner>-<fork-repo>][-<ref>|-vllm0.26]
+localhost/vllm-omni:<vllm-omni-ver>-rocm<ver>-<arch>
 localhost/pytorch:rocm<ver>-<arch>
 localhost/infinity:<infinity-ver>-rocm<ver>-<arch>
+localhost/diffusers:<diffusers-ver>-rocm<ver>-<arch>[-video]
 localhost/flm:<flm-ver>-hrx<hrx-ver>
 localhost/flm:<flm-ver>-xrt<xrt-ver>
 localhost/loom:rocm-<loom-ver>[-import]
@@ -53,6 +55,9 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 | `<flm-ver>`, `<hrx-ver>`, `<xrt-ver>` | Fedora version-release of pinned `fastflowlm` / `fastflowlm-hrx` / `fastflowlm-xrt` (`FLM_VERSION`), `hrx` (`HRX_VERSION`), and XRT packages (`XRT_VERSION`), FastFlowLM images only | `1.0.15-1.fc45`, `0.3.0-8.fc45`, `2.28.58-1.fc45` |
 | `<loom-ver>` | Pinned `hrx-loom` PyPI release (`LOOM_VERSION`), HRX Loom images only | `0.3.0` |
 | `<infinity-ver>` | Pinned `infinity_emb` PyPI release (`INFINITY_VERSION`), Infinity images only | `0.0.80` |
+| `<diffusers-ver>` | Pinned `diffusers` PyPI release (`DIFFUSERS_VERSION`), Diffusers images only | `0.43.0` |
+| `<vllm-omni-ver>` | Pinned `vllm-omni` PyPI release (`VLLM_OMNI_VERSION`), vLLM-Omni images only | `0.35.0rc1` |
+| `-video` | `VARIANT=video` (`make diffusers/video`): layers H.264 codecs and video pipeline helpers onto the Diffusers `serve` image | `-video` |
 | `-import` | `VARIANT=import` (`make loom/import`): adds Python and `hrx-loom[hf]` (`loom-fetch`) to the minimal native Loom `serve` image | `-import` |
 | `<fork-owner>-<fork-repo>` | `owner/repo` path of a non-default fork repository (shorthand or any git URL), for llama.cpp, vLLM and lucebox | `charlie12345-ROCmFPX`, `me-lucebox` |
 | `<ref>` | Branch, tag, PR ref or commit SHA | `master`, `b4821`, `06c81872eb8fbbb3273dfabd8cb3086d81e1670d` |
@@ -209,6 +214,22 @@ To bump HRX Loom, query PyPI for the new `manylinux_2_39_x86_64` wheel URL and S
 
 To bump Infinity, update the three wheel pins in `versions/amd.mk`, check that every patch in `engines/infinity/patches/` still applies (the build fails if one does not), and re-run the reference comparison in `engines/infinity/README.md`.
 
+### Diffusers Pins
+
+| Pin | Value | Why |
+|---|---|---|
+| `DIFFUSERS_VERSION` | `0.43.0` | Pinned `diffusers` PyPI release, carried in image tag and labels |
+| `DIFFUSERS_WHL_URL` | PyPI `py3-none-any` wheel URL | Exact wheel installed `--no-deps` onto `pytorch` |
+| `DIFFUSERS_WHL_SHA256` | `8afb8ff1b09d6938...` | Verified with `sha256sum -c` before installing |
+
+### vLLM-Omni Pins
+
+| Pin | Value | Why |
+|---|---|---|
+| `VLLM_OMNI_VERSION` | `0.35.0rc1` | Pinned `vllm-omni` PyPI release matching `GO_FORWARD_VLLM_REF` (`v0.35.0`) |
+| `VLLM_OMNI_WHL_URL` | PyPI `py3-none-any` wheel URL | Exact wheel installed `--no-deps` onto `vllm` |
+| `VLLM_OMNI_WHL_SHA256` | `af11624635648327...` | Verified with `sha256sum -c` before installing |
+
 ### Include-Order Contract
 
 The `Makefile` includes `versions/common.mk` and then `versions/amd.mk`, before `mk/` and therefore before any use of the derived values. `ROCM_VERSION`'s default lives in `versions/amd.mk` because the line selection below reads it during the parse pass; `engines/vllm/vllm.mk` consumes `LINE_IS_GOFORWARD`, so it is included after the pins.
@@ -285,9 +306,9 @@ Two workflows exist.
 
 2. **`build-and-release.yml` (build and publish):**
    - Triggers: `workflow_dispatch`, `repository_dispatch` (`build-container-release`), and `v*` tags.
-   - Dispatch inputs: `engine` (`llamacpp`, `llamacpp-vulkan`, `sdcpp`, `sdcpp-vulkan`, `flm`, `flm-xrt`, `vllm`, `pytorch`, `infinity`, `lucebox`, `loom`, `loom-vulkan`, or `all`, which builds all twelve), `rocm_version`, `gpu_targets`, `mesa_version`, `flm_version`, `hrx_version`, and `xrt_version` (default to the `versions/` values), `source_ref` (llama.cpp ref for both backends), `publish_release`, `publish_images`.
+   - Dispatch inputs: `engine` (`llamacpp`, `llamacpp-vulkan`, `sdcpp`, `sdcpp-vulkan`, `flm`, `flm-xrt`, `vllm`, `vllm-omni`, `pytorch`, `infinity`, `diffusers`, `diffusers-video`, `lucebox`, `loom`, `loom-vulkan`, or `all`, which builds all fifteen), `rocm_version`, `gpu_targets`, `mesa_version`, `flm_version`, `hrx_version`, and `xrt_version` (default to the `versions/` values), `source_ref` (llama.cpp ref for both backends), `publish_release`, `publish_images`.
    - Dispatch payload: `client_payload` carries `rocm_version`, `engine` (may be a space-separated list), and `source_ref`.
-   - `resolve` validates every input against an anchored single-line pattern (`source_ref` cannot start with `-`), splits the requested engines into `non_rocm_matrix` and `rocm_matrix` (co-locating `infinity` with `pytorch` to reuse the local image), and computes the release tag and stack metadata.
+   - `resolve` validates every input against an anchored single-line pattern (`source_ref` cannot start with `-`), splits the requested engines into `non_rocm_matrix` and `rocm_matrix` (co-locating `infinity`, `diffusers`, and `diffusers-video` with `pytorch`, and `vllm-omni` with `vllm`, to reuse the local base image), and computes the release tag and stack metadata.
    - `bases` and `non-rocm-engines` run in parallel after `resolve`. `bases` fetches the ROCm SDK tarball, runs `make bases`, removes `therock/dist/*.tar.gz`, and pushes `rocm-build` and `rocm-runtime` to `ghcr.io/<owner>`. Each `non-rocm-engines` matrix leg (`llamacpp-vulkan`, `sdcpp-vulkan`, `flm`, `flm-xrt`, `loom`, `loom-vulkan`) builds on the digest-pinned Fedora bases, pushes its images, and uploads SBOMs.
    - `rocm-engines` runs after `bases` with one parallel matrix leg per ROCm engine (`llamacpp`, `sdcpp`, `pytorch`, `vllm`, `lucebox`). Each leg pulls `rocm-build` and `rocm-runtime` from GHCR (or builds them locally when `publish_images` is `false`), builds its engine (`llamacpp` builds both `serve` and `bench` plus `make portable-tarball`), pushes to GHCR, and uploads SBOMs and tarballs.
    - Runner setup is shared via `.github/actions/setup-podman`, which frees root disk space, points rootless Podman `graphroot` at `/mnt/containers/storage`, installs `podman`, and logs in to `ghcr.io` with `GITHUB_TOKEN` (`packages: write`).

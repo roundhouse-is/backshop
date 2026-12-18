@@ -13,7 +13,9 @@ Operational contract and build invariants live in [`AGENTS.md`](AGENTS.md). Arch
 | `sdcpp` | `stable-diffusion.cpp` on ROCm (HIP) or Vulkan (Mesa RADV) | `make sdcpp` | `BACKEND=rocm\|vulkan`, `SDCPP_REF=...` |
 | `pytorch` | De-vendored ROCm PyTorch base | `make pytorch` | Go-forward (`3.14`) or stable (`3.13`) |
 | `vllm` | vLLM on `pytorch` / ROCm | `make vllm` | `VLLM_SOURCE=auto\|prebuilt\|source` |
+| `vllm-omni` | vLLM-Omni multimodal server on `vllm` (`VLLM_ROCM_USE_AITER=0`) | `make vllm-omni` | `VLLM_OMNI_VERSION=...` |
 | `infinity` | Infinity embeddings on `pytorch` | `make infinity` | `INFINITY_VERSION=...` |
+| `diffusers` | Diffusers server (`rh-diffusers-serve`) on `pytorch` | `make diffusers` | `VARIANT=serve\|video` (`make diffusers/video`) |
 | `lucebox` | Lucebox (`luce_server`) on ROCm | `make lucebox` | `LUCEBOX_GPU_TARGETS=...` |
 | `loom` | HRX Loom (`libamdf` or Mesa RADV) | `make loom` | `BACKEND=rocm\|vulkan`, `VARIANT=serve\|import` |
 | `flm` | FastFlowLM on AMD XDNA2 NPU | `make flm` | `FLM_RUNTIME=hrx\|xrt` (`make flm/xrt`) |
@@ -45,8 +47,8 @@ make rocm/fetch bases GPU_TARGETS=gfx1201
 # 2. ROCm engines
 make llamacpp REF=master
 make sdcpp SDCPP_REF=master
-make pytorch && make infinity
-make vllm
+make pytorch && make infinity && make diffusers && make diffusers/video
+make vllm && make vllm-omni
 make lucebox
 
 # 3. Non-ROCm engines (no rocm/fetch or bases needed)

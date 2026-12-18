@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       engine:
-        description: 'Serving engine to build (llamacpp, llamacpp-vulkan, sdcpp, sdcpp-vulkan, flm, flm-xrt, vllm, pytorch, infinity, lucebox, loom, loom-vulkan, or all)'
+        description: 'Serving engine to build (llamacpp, llamacpp-vulkan, sdcpp, sdcpp-vulkan, flm, flm-xrt, vllm, vllm-omni, pytorch, infinity, diffusers, diffusers-video, lucebox, loom, loom-vulkan, or all)'
         required: true
         default: 'llamacpp'
         type: choice
@@ -16,8 +16,11 @@ on:
           - flm
           - flm-xrt
           - vllm
+          - vllm-omni
           - pytorch
           - infinity
+          - diffusers
+          - diffusers-video
           - lucebox
           - loom
           - loom-vulkan
@@ -90,6 +93,9 @@ jobs:
       image_registry: ${{ steps.matrix.outputs.image_registry }}
       needs_rocm: ${{ steps.matrix.outputs.needs_rocm }}
       build_infinity: ${{ steps.matrix.outputs.build_infinity }}
+      build_diffusers: ${{ steps.matrix.outputs.build_diffusers }}
+      build_diffusers_video: ${{ steps.matrix.outputs.build_diffusers_video }}
+      build_vllm_omni: ${{ steps.matrix.outputs.build_vllm_omni }}
       has_non_rocm: ${{ steps.matrix.outputs.has_non_rocm }}
       has_rocm: ${{ steps.matrix.outputs.has_rocm }}
       non_rocm_matrix: ${{ steps.matrix.outputs.non_rocm_matrix }}
@@ -136,21 +142,34 @@ jobs:
           [ -z "$XRT_VERSION_IN" ] || valid xrt_version "$XRT_VERSION_IN" '[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+'
 
           case "$ENGINE_IN" in
-            all) engines="llamacpp llamacpp-vulkan sdcpp sdcpp-vulkan flm flm-xrt pytorch infinity vllm lucebox loom loom-vulkan" ;;
+            all) engines="llamacpp llamacpp-vulkan sdcpp sdcpp-vulkan flm flm-xrt pytorch infinity diffusers diffusers-video vllm vllm-omni lucebox loom loom-vulkan" ;;
             *) engines="$ENGINE_IN" ;;
           esac
 
           needs_rocm=false
           build_infinity=false
+          build_diffusers=false
+          build_diffusers_video=false
+          build_vllm_omni=false
           non_rocm=()
           rocm=()
           has_pytorch=0
+          has_vllm=0
 
           for e in $engines; do
             case "$e" in
-              llamacpp|sdcpp|vllm|lucebox)
+              llamacpp|sdcpp|lucebox)
                 needs_rocm=true
                 rocm+=("$e")
+                ;;
+              vllm)
+                needs_rocm=true
+                has_vllm=1
+                rocm+=("vllm")
+                ;;
+              vllm-omni)
+                needs_rocm=true
+                build_vllm_omni=true
                 ;;
               pytorch)
                 needs_rocm=true
@@ -161,6 +180,15 @@ jobs:
                 needs_rocm=true
                 build_infinity=true
                 ;;
+              diffusers)
+                needs_rocm=true
+                build_diffusers=true
+                ;;
+              diffusers-video)
+                needs_rocm=true
+                build_diffusers=true
+                build_diffusers_video=true
+                ;;
               llamacpp-vulkan|sdcpp-vulkan|flm|flm-xrt|loom|loom-vulkan)
                 non_rocm+=("$e")
                 ;;
@@ -168,9 +196,12 @@ jobs:
             esac
           done
 
-          # Infinity layers onto pytorch in the same runner to reuse the local image.
-          if [ "$build_infinity" = "true" ] && [ "$has_pytorch" = 0 ]; then
+          # Infinity and Diffusers layer onto pytorch; vLLM-Omni layers onto vllm.
+          if { [ "$build_infinity" = "true" ] || [ "$build_diffusers" = "true" ]; } && [ "$has_pytorch" = 0 ]; then
             rocm+=("pytorch")
+          fi
+          if [ "$build_vllm_omni" = "true" ] && [ "$has_vllm" = 0 ]; then
+            rocm+=("vllm")
           fi
 
           to_json_array() {
@@ -251,6 +282,9 @@ jobs:
             echo "image_registry=ghcr.io/${owner}"
             echo "needs_rocm=$needs_rocm"
             echo "build_infinity=$build_infinity"
+            echo "build_diffusers=$build_diffusers"
+            echo "build_diffusers_video=$build_diffusers_video"
+            echo "build_vllm_omni=$build_vllm_omni"
             echo "has_non_rocm=$has_non_rocm"
             echo "has_rocm=$has_rocm"
             echo "non_rocm_matrix=$(to_json_array "${non_rocm[@]}")"
@@ -388,6 +422,9 @@ jobs:
     env:
       ENGINE_ITEM: ${{ matrix.engine }}
       BUILD_INFINITY: ${{ needs.resolve.outputs.build_infinity }}
+      BUILD_DIFFUSERS: ${{ needs.resolve.outputs.build_diffusers }}
+      BUILD_DIFFUSERS_VIDEO: ${{ needs.resolve.outputs.build_diffusers_video }}
+      BUILD_VLLM_OMNI: ${{ needs.resolve.outputs.build_vllm_omni }}
       IMAGE_REGISTRY: ${{ needs.resolve.outputs.image_registry }}
       PUBLISH_IMAGES: ${{ needs.resolve.outputs.publish_images }}
       SOURCE_REF: ${{ needs.resolve.outputs.source_ref }}
@@ -435,8 +472,19 @@ jobs:
               if [ "$BUILD_INFINITY" = "true" ]; then
                 make infinity SBOM=1
               fi
+              if [ "$BUILD_DIFFUSERS" = "true" ]; then
+                make diffusers SBOM=1
+              fi
+              if [ "$BUILD_DIFFUSERS_VIDEO" = "true" ]; then
+                make diffusers/video SBOM=1
+              fi
               ;;
-            vllm)    make vllm SBOM=1 ;;
+            vllm)
+              make vllm SBOM=1
+              if [ "$BUILD_VLLM_OMNI" = "true" ]; then
+                make vllm-omni SBOM=1
+              fi
+              ;;
             lucebox) make lucebox SBOM=1 ;;
             *) echo "unknown rocm engine: $ENGINE_ITEM"; exit 1 ;;
           esac

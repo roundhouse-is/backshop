@@ -107,6 +107,23 @@ INFINITY_WHL_SHA256   ?= da974c66d9723f7208ccfc76c1f79aea8b4b2987f36e8fb29b6afd8
 INFINITY_TRANSFORMERS ?= 4.57.6
 
 # --------------------------------------------------------------------------
+# Diffusers inference server (`make diffusers`, `make diffusers/video`),
+# layered on the torch-only image (`make pytorch`). Pure-Python wheel pinned
+# by SHA256; `-video` extends the base image with video codecs and pipelines.
+# --------------------------------------------------------------------------
+DIFFUSERS_VERSION    ?= 0.43.0
+DIFFUSERS_WHL_URL    ?= https://files.pythonhosted.org/packages/6f/11/c07b85f2de44a3b554531e8f6d227082faf4cbd2715b0d35fbe64ae202be/diffusers-0.43.0-py3-none-any.whl
+DIFFUSERS_WHL_SHA256 ?= 8afb8ff1b09d693854de0412d8bdc94fc9e6e6e4efefb2386c616f64a4dc9ac6
+
+# --------------------------------------------------------------------------
+# vLLM-Omni multimodal server (`make vllm-omni`), layered on `vllm`
+# (`make vllm`) with AITER disabled for RDNA targets (`VLLM_ROCM_USE_AITER=0`).
+# --------------------------------------------------------------------------
+VLLM_OMNI_VERSION    ?= 0.35.0rc1
+VLLM_OMNI_WHL_URL    ?= https://files.pythonhosted.org/packages/19/1b/74113cd34860d409779857a41c10ea933a2927581a9dc218bb663831780d/vllm_omni-0.35.0rc1-py3-none-any.whl
+VLLM_OMNI_WHL_SHA256 ?= af11624635648327b5fda967a4642dd7829a0392f6a883e375a506ba15e89526
+
+# --------------------------------------------------------------------------
 # ROCm version, GPU targets and the TheRock SDK family that covers them.
 # --------------------------------------------------------------------------
 ROCM_VERSION  ?= $(GO_FORWARD_VER)

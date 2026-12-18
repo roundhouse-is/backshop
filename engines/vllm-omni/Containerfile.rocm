@@ -1,0 +1,102 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# vLLM-Omni multimodal inference server (`vllm-omni`), layered on backshop's
+# de-vendored ROCm `vllm` image (`make vllm`) with AITER disabled for RDNA
+# targets (`VLLM_ROCM_USE_AITER=0`).
+# Build through `make vllm-omni`; pins come from versions/amd.mk.
+# ---------------------------------------------------------------------------
+
+ARG VLLM_IMAGE
+FROM ${VLLM_IMAGE} AS serve
+
+ARG VLLM_OMNI_VERSION
+ARG VLLM_OMNI_WHL_URL
+ARG VLLM_OMNI_WHL_SHA256
+ARG GPU_TARGETS
+
+COPY extract-reqs.py /tmp/vllm-omni/extract-reqs.py
+
+# Validate args, fetch the SHA256-pinned vllm-omni wheel, extract its core
+# non-extra runtime requirements minus packages owned by the base vLLM/ROCm
+# image, resolve with torch and vllm overridden to their public versions, and
+# install everything --no-deps so the de-vendored ROCm stack stays intact.
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    set -eu; \
+    test -n "${VLLM_OMNI_VERSION}" && test -n "${VLLM_OMNI_WHL_URL}" && test -n "${VLLM_OMNI_WHL_SHA256}" \
+      || { echo "VLLM_OMNI_VERSION, VLLM_OMNI_WHL_URL and VLLM_OMNI_WHL_SHA256 are required: build via 'make vllm-omni'" >&2; exit 1; }; \
+    printf '%s' "${VLLM_OMNI_WHL_SHA256}" | grep -qxE '[0-9a-f]{64}' \
+      || { echo "VLLM_OMNI_WHL_SHA256=${VLLM_OMNI_WHL_SHA256} is not a 64-digit lower-case hex SHA256" >&2; exit 1; }; \
+    mkdir -p /tmp/vllm-omni; \
+    "$(readlink -f "${VIRTUAL_ENV}/bin/python")" -m venv /tmp/uvenv; \
+    /tmp/uvenv/bin/pip install --quiet --disable-pip-version-check uv packaging; \
+    uv() { /tmp/uvenv/bin/uv "$@"; }; \
+    whl="/tmp/vllm-omni/vllm_omni-${VLLM_OMNI_VERSION}-py3-none-any.whl"; \
+    curl -fsSL -o "${whl}" "${VLLM_OMNI_WHL_URL}"; \
+    printf '%s  %s\n' "${VLLM_OMNI_WHL_SHA256}" "${whl}" | sha256sum -c -; \
+    /tmp/uvenv/bin/python /tmp/vllm-omni/extract-reqs.py "${whl}" > /tmp/vllm-omni/requirements.in; \
+    torch_public="$(python -I -c 'import importlib.metadata as m; print(m.version("torch").split("+")[0])')"; \
+    vllm_public="$(python -I -c 'import importlib.metadata as m; print(m.version("vllm").split("+")[0])')"; \
+    { echo "torch==${torch_public}"; echo "vllm==${vllm_public}"; } > /tmp/vllm-omni/override.txt; \
+    uv pip compile --python "${VIRTUAL_ENV}/bin/python" --no-header --no-annotate \
+        --override /tmp/vllm-omni/override.txt /tmp/vllm-omni/requirements.in \
+      | grep -viE '^(torch|torchvision|torchaudio|triton|pytorch-triton-rocm|vllm|flash-attn|amd-aiter|nvidia-|cuda-|rocm)' \
+      > /tmp/vllm-omni/requirements.lock; \
+    uv pip install --python "${VIRTUAL_ENV}/bin/python" --no-deps -r /tmp/vllm-omni/requirements.lock; \
+    uv pip install --python "${VIRTUAL_ENV}/bin/python" --no-deps "${whl}"; \
+    uv pip freeze --python "${VIRTUAL_ENV}/bin/python" > "${VIRTUAL_ENV}/SBOM-pip.txt"; \
+    grep -iE '^torch[ @=].*rocm' "${VIRTUAL_ENV}/SBOM-pip.txt" \
+      || { echo "FATAL: torch is not a +rocm build after the vLLM-Omni install" >&2; exit 1; }; \
+    grep -iE '^vllm[ @=]' "${VIRTUAL_ENV}/SBOM-pip.txt" \
+      || { echo "FATAL: vllm missing after the vLLM-Omni install" >&2; exit 1; }; \
+    ! grep -iE '^(nvidia-|cuda-)' "${VIRTUAL_ENV}/SBOM-pip.txt" \
+      || { echo "FATAL: CUDA/NVIDIA package leaked into vLLM-Omni image" >&2; exit 1; }; \
+    rm -rf /tmp/vllm-omni /tmp/uvenv
+
+# Enforce RDNA-safe ROCm knobs: disable CDNA-oriented AITER kernels and the
+# nondeterministic MIOpen implicit-GEMM conv solver.
+ENV VLLM_ROCM_USE_AITER=0 \
+    FLASH_ATTENTION_TRITON_AMD_ENABLE=TRUE \
+    VLLM_ROCM_USE_SKINNY_GEMM=0 \
+    MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC=0 \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    DO_NOT_TRACK=1
+
+RUN --network=none test -x "${VIRTUAL_ENV}/bin/vllm-omni" \
+    && python -I -c \
+    "import importlib.metadata as m, importlib.util as u, os, tempfile, av, diffusers, imageio, imageio_ffmpeg, soundfile, torch; \
+     from PIL import Image; \
+     assert torch.version.hip, 'not a ROCm torch'; \
+     vllm_ver = m.version('vllm'); \
+     omni_ver = m.version('vllm-omni'); \
+     omni_spec = u.find_spec('vllm_omni'); \
+     assert omni_spec and omni_spec.submodule_search_locations, 'missing vllm_omni package'; \
+     omni_root = list(omni_spec.submodule_search_locations)[0]; \
+     assert os.path.isfile(os.path.join(omni_root, 'platforms/rocm/platform.py')), 'missing vllm_omni.platforms.rocm.platform'; \
+     assert os.path.isfile(os.path.join(omni_root, 'entrypoints/cli/main.py')), 'missing vllm_omni.entrypoints.cli.main'; \
+     eps = [ep.name for ep in m.entry_points(group='vllm.general_plugins')]; \
+     assert 'vllm_omni_register_models' in eps, f'missing plugin entry point: {eps}'; \
+     assert os.environ.get('VLLM_ROCM_USE_AITER') == '0', 'VLLM_ROCM_USE_AITER must be 0'; \
+     assert os.environ.get('FLASH_ATTENTION_TRITON_AMD_ENABLE') == 'TRUE', 'FLASH_ATTENTION_TRITON_AMD_ENABLE must be TRUE'; \
+     assert os.environ.get('VLLM_ROCM_USE_SKINNY_GEMM') == '0', 'VLLM_ROCM_USE_SKINNY_GEMM must be 0'; \
+     assert os.environ.get('MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC') == '0', 'MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC must be 0'; \
+     frames = [Image.new('RGB', (64, 64), (i * 40, 80, 120)) for i in range(5)]; \
+     tmp = tempfile.NamedTemporaryFile(suffix='.mp4'); \
+     out = diffusers.utils.export_to_video(frames, tmp.name, fps=8); \
+     c = av.open(out); \
+     vstream = next(s for s in c.streams if s.type == 'video'); \
+     assert vstream.codec_context.name == 'h264', f'unexpected codec: {vstream.codec_context.name}'; \
+     c.close(); \
+     loaded = diffusers.utils.load_video(out); \
+     assert len(loaded) == 5, f'expected 5 frames, got {len(loaded)}'; \
+     print('vllm-omni ok', omni_ver, 'vllm', vllm_ver, 'torch', torch.__version__, 'codec', vstream.codec_context.name, 'frames', len(loaded))"
+
+EXPOSE 8000
+ENTRYPOINT ["vllm-omni", "serve", "--omni"]
+CMD ["--help"]
+
+LABEL org.opencontainers.image.title="vllm-omni" \
+      org.opencontainers.image.version="${VLLM_OMNI_VERSION}" \
+      org.opencontainers.image.description="vLLM-Omni multimodal server layered on backshop vLLM ROCm (AITER disabled for RDNA)" \
+      io.backshop.engine="vllm-omni" \
+      io.backshop.backend="rocm" \
+      io.backshop.gfx="${GPU_TARGETS}"
