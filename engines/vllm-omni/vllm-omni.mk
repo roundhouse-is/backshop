@@ -27,6 +27,7 @@ vllm-omni: ## Build vLLM-Omni on the backshop vLLM ROCm image: [VLLM_OMNI_VERSIO
 	  --build-arg 'VLLM_OMNI_WHL_SHA256=$(VLLM_OMNI_WHL_SHA256)' \
 	  --build-arg 'GPU_TARGETS=$(GPU_TARGETS)' \
 	  --layers \
+	  --pull=never \
 	  $(PODMAN_BUILD_ARGS) \
 	  --file engines/vllm-omni/Containerfile.rocm engines/vllm-omni
 	@echo "built: $(VLLM_OMNI_IMG)  (vllm-omni=$(VLLM_OMNI_VERSION), base=$(VLLM_OMNI_BASE_IMG))"

@@ -78,15 +78,15 @@ A gitignored `local.mk` in the repository root is read before `versions/` when i
 
 | Argument | Containerfile | Purpose |
 |---|---|---|
-| `FEDORA_VERSION`, `ROCM_VERSION`, `GPU_TARGETS`, `THEROCK_TARBALL` | `bases/rocm` | Base image release, SDK version, target scope for the per-arch kernel data kept in both bases, and the tarball file name (`therock-dist-linux-<FAMILY>-<ROCM_VERSION>.tar.gz`). |
+| `FEDORA_RUNTIME_BASE`, `ROCM_VERSION`, `GPU_TARGETS`, `THEROCK_TARBALL` | `bases/rocm` | Digest-pinned `fedora-minimal:45` base image, SDK version, target scope for the per-arch kernel data kept in both bases, and the tarball file name (`therock-dist-linux-<FAMILY>-<ROCM_VERSION>.tar.gz`). |
 | `ROCM_PATH` | All | SDK install prefix, `/opt/rocm`. |
-| `BUILD_IMAGE`, `RUNTIME_IMAGE` | All engine files | Base images the build and serve stages start from: `rocm-build`/`rocm-runtime` for the ROCm engines, `FEDORA_BUILD_BASE`/`FEDORA_RUNTIME_BASE` (digest-pinned `fedora`/`fedora-minimal`) for the Vulkan and NPU images. |
+| `BUILD_IMAGE`, `RUNTIME_IMAGE` | All engine files | Base images the build and serve stages start from: `rocm-build`/`rocm-runtime` for the ROCm engines, `FEDORA_BUILD_BASE`/`FEDORA_RUNTIME_BASE` (digest-pinned `fedora`/`fedora-minimal`) for the Vulkan and NPU images. `vllm` also uses `FEDORA_RUNTIME_BASE` for its `wheel-none` and `venv-build` stages. |
 | `MESA_VERSION`, `MESA_KOJI`, `MESA_SIGNING_KEY` | `llamacpp-vulkan`, `loom-vulkan` | The Mesa build, the Koji package root and the signing key id the `mesa` stage downloads from (`<MESA_KOJI>/<ver>/<rel>/data/signed/<key>/x86_64/`). Required; the build fails without them. |
 | `LOOM_VERSION`, `LOOM_WHL_URL`, `LOOM_WHL_SHA256` | `loom-rocm`, `loom-vulkan` | Pinned `hrx-loom` wheel version, PyPI URL, and lower-case 64-hex SHA256 digest checked in the `wheel` stage. Required. |
 | `COPR_URL`, `COPR_KEY_URL`, `COPR_KEY_FPR` | `flm` | The Copr project's package root, the URL of its signing key, and the key's full upper-case fingerprint. The fetched key must match the fingerprint or the build fails. Required. |
 | `FLM_VERSION`, `HRX_VERSION`, `XRT_VERSION` | `flm` | The pinned RPM builds (`<ver>-<rel>.fc<N>`, same Fedora release as the base). `FLM_VERSION` applies to both targets; `HRX_VERSION` is passed to `copr` / `serve` and `XRT_VERSION` is passed to `copr-xrt` / `serve-xrt`. Required. |
-| `LLAMACPP_COMMIT` | `llamacpp-vulkan` | The full commit `CACHEBUST` resolved to (annotated tags peeled), or `unresolved` under `ALLOW_UNRESOLVED=1`. Required. The build fails if the checked-out commit differs; it becomes the `org.opencontainers.image.revision` label. |
-| `SDCPP_COMMIT` | `sdcpp-vulkan` | The full commit `CACHEBUST` resolved to (annotated tags peeled), or `unresolved` under `ALLOW_UNRESOLVED=1`. Required. Fails if checked-out `HEAD` differs. |
+| `LLAMACPP_COMMIT` | `llamacpp`, `llamacpp-vulkan` | The full commit `CACHEBUST` resolved to (annotated tags peeled), or `unresolved` (default fallback on ROCm; requires `ALLOW_UNRESOLVED=1` on Vulkan). The build fails if the checked-out commit differs; it becomes the `org.opencontainers.image.revision` label. |
+| `SDCPP_COMMIT` | `sdcpp`, `sdcpp-vulkan` | The full commit `CACHEBUST` resolved to (annotated tags peeled), or `unresolved` (default fallback on ROCm; requires `ALLOW_UNRESOLVED=1` on Vulkan). Fails if checked-out `HEAD` differs; becomes the `org.opencontainers.image.revision` label. |
 | `SDCPP_REPO`, `SDCPP_REF`, `SD_EXTRA_CMAKE_ARGS` | `sdcpp`, `sdcpp-vulkan` | `stable-diffusion.cpp` repository, ref, and extra CMake flags. |
 | `GPU_TARGETS` | `llamacpp`, `vllm`, `lucebox` | Compile and kernel-data scope. `llamacpp` and `lucebox` build stages re-assert `ENV GPU_TARGETS`; `vllm` uses the `ARG` only. No base stage bakes it as `ENV`. |
 | `LLAMACPP_REPO`, `LLAMACPP_REF` | `llamacpp`, `llamacpp-vulkan` | Source repository and ref. |

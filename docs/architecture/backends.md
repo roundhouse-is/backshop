@@ -17,7 +17,7 @@ flowchart TD
     REF[["REF, LLAMACPP_REPO, VARIANT<br/>(engines/llamacpp/llamacpp.mk)"]]
 
     subgraph ROCM["BACKEND=rocm"]
-        FM["fedora-minimal:45"] --> RB["rocm-build<br/>TheRock SDK + amdclang++"]
+        FM["fedora-minimal:45@digest"] --> RB["rocm-build<br/>TheRock SDK + amdclang++"]
         FM --> RR["rocm-runtime<br/>slim ROCm closure"]
         T[("TheRock SDK tarball")] -. "unpack, scoped to GPU_TARGETS" .-> RB
         RB --> LB["engines/llamacpp/Containerfile.rocm: build<br/>GGML_HIP=ON, per-arch device code"]
@@ -44,8 +44,8 @@ flowchart TD
 
 | | ROCm (`engines/llamacpp/Containerfile.rocm`) | Vulkan (`engines/llamacpp/Containerfile.vulkan`) |
 |---|---|---|
-| **Build base** | `rocm-build:<ver>-<arch>` (TheRock SDK) | `fedora:45`, pinned by digest (`FEDORA_BUILD_BASE`) |
-| **Runtime base** | `rocm-runtime:<ver>-<arch>` | `fedora-minimal:45`, pinned by digest (`FEDORA_RUNTIME_BASE`) |
+| **Build base** | `rocm-build:<ver>-<arch>` (TheRock SDK on digest-pinned `fedora-minimal:45`) | `fedora:45`, pinned by digest (`FEDORA_BUILD_BASE`) |
+| **Runtime base** | `rocm-runtime:<ver>-<arch>` (on digest-pinned `fedora-minimal:45`) | `fedora-minimal:45`, pinned by digest (`FEDORA_RUNTIME_BASE`) |
 | **GPU code** | HIP device code compiled for each `GPU_TARGETS` entry | SPIR-V shaders, compiled by the driver at run time for any GPU |
 | **Driver stack in the image** | ROCm runtime: HIP, comgr, rocBLAS, `.kpack` | Mesa RADV (`mesa-vulkan-drivers`) and the Vulkan loader; no ROCm |
 | **Driver pin** | `ROCM_VERSION` | `MESA_VERSION`, one signed Koji build |

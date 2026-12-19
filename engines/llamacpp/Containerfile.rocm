@@ -28,10 +28,14 @@ WORKDIR /src/llama.cpp
 # The Makefile sets CACHEBUST to the ref's current commit, so this fetch
 # reruns only when the ref has moved.
 ARG CACHEBUST=0
+ARG LLAMACPP_COMMIT=unresolved
 RUN case "${LLAMACPP_REF}" in -*) echo "LLAMACPP_REF must not start with -" >&2; exit 2 ;; esac; \
     git fetch --tags --end-of-options origin "${LLAMACPP_REF}" 2>/dev/null && git checkout --detach FETCH_HEAD \
     || git checkout --end-of-options "${LLAMACPP_REF}"
-RUN git rev-parse HEAD > /src/LLAMACPP_SHA && cat /src/LLAMACPP_SHA
+RUN head=$(git rev-parse HEAD); echo "${head}" > /src/LLAMACPP_SHA; cat /src/LLAMACPP_SHA; \
+    if [ "${LLAMACPP_COMMIT}" != unresolved ] && [ "${head}" != "${LLAMACPP_COMMIT}" ]; then \
+      echo "checked out ${head}, but ${LLAMACPP_REF} resolved to ${LLAMACPP_COMMIT}: rebuild" >&2; exit 1; \
+    fi
 
 ARG LLAMA_BUILD_EXAMPLES=OFF
 ARG LLAMA_EXTRA_TARGETS=
@@ -74,8 +78,10 @@ RUN ldconfig \
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/llama-server"]
 CMD ["--help"]
+ARG LLAMACPP_COMMIT=unresolved
 LABEL org.opencontainers.image.title="llamacpp" \
-      org.opencontainers.image.description="llama.cpp (HIP, ROCm SDK): serve"
+      org.opencontainers.image.description="llama.cpp (HIP, ROCm SDK): serve" \
+      org.opencontainers.image.revision="${LLAMACPP_COMMIT}"
 
 FROM serve AS bench
 COPY --from=build /src/llama.cpp/build/bin/ /usr/local/bin/

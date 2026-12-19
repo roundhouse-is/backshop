@@ -28,12 +28,15 @@ WORKDIR /src/sdcpp
 # The Makefile sets CACHEBUST to the ref's current commit, so this fetch
 # reruns only when the ref has moved.
 ARG CACHEBUST=0
+ARG SDCPP_COMMIT=unresolved
 RUN case "${SDCPP_REF}" in -*) echo "SDCPP_REF must not start with -" >&2; exit 2 ;; esac; \
     git fetch --tags --end-of-options origin "${SDCPP_REF}" 2>/dev/null && git checkout --detach FETCH_HEAD \
     || git checkout --end-of-options "${SDCPP_REF}"
-RUN git submodule update --init --recursive --depth 1 \
-    && git rev-parse HEAD > /src/SDCPP_SHA \
-    && cat /src/SDCPP_SHA
+RUN head=$(git rev-parse HEAD); echo "${head}" > /src/SDCPP_SHA; cat /src/SDCPP_SHA; \
+    if [ "${SDCPP_COMMIT}" != unresolved ] && [ "${head}" != "${SDCPP_COMMIT}" ]; then \
+      echo "checked out ${head}, but ${SDCPP_REF} resolved to ${SDCPP_COMMIT}: rebuild" >&2; exit 1; \
+    fi; \
+    git submodule update --init --recursive --depth 1
 
 RUN --mount=type=cache,target=/ccache,sharing=locked \
     HIPCXX="${ROCM_PATH}/bin/amdclang++" HIP_PATH="${ROCM_PATH}" \
@@ -72,8 +75,10 @@ EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/sd-server"]
 CMD ["--help"]
 ARG SDCPP_REF
+ARG SDCPP_COMMIT=unresolved
 LABEL org.opencontainers.image.title="sdcpp" \
       org.opencontainers.image.description="stable-diffusion.cpp (HIP, ROCm SDK): serve" \
       org.opencontainers.image.version="${SDCPP_REF}" \
+      org.opencontainers.image.revision="${SDCPP_COMMIT}" \
       io.backshop.engine="sdcpp" \
       io.backshop.backend="rocm"
