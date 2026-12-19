@@ -60,7 +60,7 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 | `-video` | `VARIANT=video` (`make diffusers/video`): layers H.264 codecs and video pipeline helpers onto the Diffusers `serve` image | `-video` |
 | `-import` | `VARIANT=import` (`make loom/import`): adds Python and `hrx-loom[hf]` (`loom-fetch`) to the minimal native Loom `serve` image | `-import` |
 | `<fork-owner>-<fork-repo>` | `owner/repo` path of a non-default fork repository (shorthand or any git URL), for llama.cpp, vLLM and lucebox | `charlie12345-ROCmFPX`, `me-lucebox` |
-| `<ref>` | Branch, tag, PR ref or commit SHA | `master`, `b4821`, `06c81872eb8fbbb3273dfabd8cb3086d81e1670d` |
+| `<ref>` | Branch, tag, PR ref or commit SHA | `master`, `b4821`, `943105f53f0042a48a7cf6818dcd4948bee88821` |
 | `-bench` | `VARIANT=bench`: serve binaries plus `llama-bench` and `llama-batched-bench` | `-bench` |
 | `-vllm0.26` | `VLLM_VERSION=0.26` source build of `v0.26.0` | `-vllm0.26` |
 | `-bsa` | `LUCEBOX_ENABLE_BSA=ON` | `-bsa` |
@@ -94,8 +94,8 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 - **`pytorch` (`WITH_VLLM=0`, de-vendored torch stack without vLLM):**
   `localhost/pytorch:rocm10.2.0-gfx1201`
 - **`lucebox`:**
-  `localhost/lucebox:06c81872eb8fbbb3273dfabd8cb3086d81e1670d-gfx1100-gfx1151-gfx1201`
-  `localhost/lucebox:06c81872eb8fbbb3273dfabd8cb3086d81e1670d-gfx1201-bsa`
+  `localhost/lucebox:943105f53f0042a48a7cf6818dcd4948bee88821-gfx1100-gfx1151-gfx1201`
+  `localhost/lucebox:943105f53f0042a48a7cf6818dcd4948bee88821-gfx1201-bsa`
 - **`lucebox` fork (`LUCEBOX_REPO=me/lucebox LUCEBOX_REF=main`) and its BSA lane:**
   `localhost/lucebox:me-lucebox-main-gfx1100-gfx1151-gfx1201`
   `localhost/lucebox:me-lucebox-main-gfx1201-bsa`
@@ -175,8 +175,8 @@ flowchart TD
 
 | Pin | Value | Why |
 |---|---|---|
-| `FEDORA_BUILD_BASE` | `registry.fedoraproject.org/fedora:45@sha256:dc4565da...` | Build toolchain (gcc, glslc, Vulkan headers) fixed by digest |
-| `FEDORA_RUNTIME_BASE` | `registry.fedoraproject.org/fedora-minimal:45@sha256:937e8b88...` | Runtime base fixed by digest |
+| `FEDORA_BUILD_BASE` | `registry.fedoraproject.org/fedora:45@sha256:16145613...` | Build toolchain (gcc, glslc, Vulkan headers) fixed by digest |
+| `FEDORA_RUNTIME_BASE` | `registry.fedoraproject.org/fedora-minimal:45@sha256:2fc39ad7...` | Runtime base fixed by digest |
 | `MESA_VERSION` | `26.3.2-2.fc45` (the newest signed Fedora 45 Mesa on Koji when pinned) | The RADV driver is part of the result; a Mesa mismatch has caused silent CPU fallback |
 | `MESA_KOJI`, `MESA_SIGNING_KEY` | `https://kojipkgs.fedoraproject.org/packages/mesa`, `f577861e` | Koji keeps every build; the updates repository keeps only the newest |
 
