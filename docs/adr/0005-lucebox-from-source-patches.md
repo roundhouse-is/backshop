@@ -45,7 +45,7 @@ When compiling HIP source files, Clang executes two distinct passes:
 - **Host Pass**: Compiles CPU host code. On the host pass, `__AMDGCN_WAVEFRONT_SIZE__` defaults to 64 (the legacy AMD wavefront default).
 
 Because the upstream preprocessor check was not gated on device compilation, Clang evaluated the condition during the host pass, saw `__AMDGCN_WAVEFRONT_SIZE__ == 64`, and triggered the `#error` aborting compilation.
-**Fix**: Upstream now gates the check on `__HIP_DEVICE_COMPILE__` directly. `engines/lucebox/patches/lucebox.patch.sh` checks whether `__HIP_DEVICE_COMPILE__` is already present (skipping that rewrite when so) and keeps the `sed` rewrite for older commits:
+**Fix**: Upstream now gates the check on `__HIP_DEVICE_COMPILE__` directly (and newer commits removed `server/src/flashprefill_kernels.hip.cu` when retiring FlashPrefill/BSA). `engines/lucebox/patches/lucebox.patch.sh` skips the rewrite when the file is absent or already guarded, and keeps the `sed` rewrite for older commits:
 ```cpp
 #if defined(__HIP_DEVICE_COMPILE__) && defined(__AMDGCN_WAVEFRONT_SIZE__) && (__AMDGCN_WAVEFRONT_SIZE__ != 32)
 ```

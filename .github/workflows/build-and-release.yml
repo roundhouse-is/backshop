@@ -81,7 +81,7 @@ on:
         default: ''
         type: string
       source_ref:
-        description: 'llama.cpp / sd.cpp source reference'
+        description: 'llama.cpp source reference'
         required: false
         default: 'master'
         type: string
@@ -170,8 +170,8 @@ jobs:
       FLM_VERSION_IN: ${{ inputs.flm_version }}
       HRX_VERSION_IN: ${{ inputs.hrx_version }}
       XRT_VERSION_IN: ${{ inputs.xrt_version }}
-      PUBLISH_RELEASE_IN: ${{ inputs.publish_release != false }}
-      PUBLISH_IMAGES_IN: ${{ inputs.publish_images != false }}
+      PUBLISH_RELEASE_IN: ${{ format('{0}', inputs.publish_release) != 'false' }}
+      PUBLISH_IMAGES_IN: ${{ format('{0}', inputs.publish_images) != 'false' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7

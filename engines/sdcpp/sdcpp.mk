@@ -30,7 +30,7 @@ sdcpp-vulkan: sdcpp/vulkan
 _sdcpp-rocm:
 	@case '$(SDCPP_REF)' in -*) printf '%s\n' 'SDCPP_REF must not start with "-"' >&2; exit 2 ;; esac
 	$(rocm_bases_preflight)
-	@cb=$(call cachebust,$(SDCPP_REPO),$(SDCPP_REF)); \
+	cb=$(call cachebust,$(SDCPP_REPO),$(SDCPP_REF)); \
 	commit=$$(printf '%s' "$$cb" | grep -xE '[0-9a-f]{40}' || echo unresolved); \
 	$(PODMAN) build \
 	  --target serve \

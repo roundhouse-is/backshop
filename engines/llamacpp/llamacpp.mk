@@ -38,7 +38,7 @@ llamacpp-vulkan: llamacpp/vulkan
 _llamacpp-rocm:
 	@case '$(REF)' in -*) printf '%s\n' 'REF must not start with "-"' >&2; exit 2 ;; esac
 	$(rocm_bases_preflight)
-	@cb=$(call cachebust,$(LLAMACPP_REPO),$(REF)); \
+	cb=$(call cachebust,$(LLAMACPP_REPO),$(REF)); \
 	commit=$$(printf '%s' "$$cb" | grep -xE '[0-9a-f]{40}' || echo unresolved); \
 	$(PODMAN) build \
 	  --target $(VARIANT) \

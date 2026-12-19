@@ -78,6 +78,8 @@ log_has() { if grep -q -- "$2" "$PODMAN_LOG"; then pass "$1"; else fail "$1: '$2
 out_has() { if grep -q -- "$2" "$tmp/out"; then pass "$1"; else fail "$1: '$2' not in output"; fi; }
 
 echo "== default Tier 2 pin validation =="
+PIN_FEDORA_BUILD=$(make -s --no-print-directory print-FEDORA_BUILD_BASE)
+PIN_FEDORA_RUNTIME=$(make -s --no-print-directory print-FEDORA_RUNTIME_BASE)
 PIN_MESA=$(make -s --no-print-directory print-MESA_VERSION)
 PIN_FLM=$(make -s --no-print-directory print-FLM_VERSION)
 PIN_HRX=$(make -s --no-print-directory print-HRX_VERSION)
@@ -88,19 +90,21 @@ PIN_DIFFUSERS=$(make -s --no-print-directory print-DIFFUSERS_VERSION)
 PIN_VLLM_OMNI=$(make -s --no-print-directory print-VLLM_OMNI_VERSION)
 PIN_LUCEBOX=$(make -s --no-print-directory print-LUCEBOX_REF)
 for pair in \
-  "MESA_VERSION:$PIN_MESA:^[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+$" \
-  "FLM_VERSION:$PIN_FLM:^[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+$" \
-  "HRX_VERSION:$PIN_HRX:^[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+$" \
-  "XRT_VERSION:$PIN_XRT:^[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+$" \
-  "LOOM_VERSION:$PIN_LOOM:^[0-9]+\.[0-9]+\.[0-9]+$" \
-  "INFINITY_VERSION:$PIN_INFINITY:^[0-9]+\.[0-9]+\.[0-9]+$" \
-  "DIFFUSERS_VERSION:$PIN_DIFFUSERS:^[0-9]+\.[0-9]+\.[0-9]+$" \
-  "VLLM_OMNI_VERSION:$PIN_VLLM_OMNI:^[0-9]+\.[0-9]+\.[0-9]+(rc[0-9]+)?$" \
-  "LUCEBOX_REF:$PIN_LUCEBOX:^[0-9a-f]{40}$"; do
-  name=${pair%%:*}
-  rest=${pair#*:}
-  val=${rest%%:*}
-  re=${rest#*:}
+  "FEDORA_BUILD_BASE|$PIN_FEDORA_BUILD|^registry\.fedoraproject\.org/fedora:[0-9]+@sha256:[0-9a-f]{64}$" \
+  "FEDORA_RUNTIME_BASE|$PIN_FEDORA_RUNTIME|^registry\.fedoraproject\.org/fedora-minimal:[0-9]+@sha256:[0-9a-f]{64}$" \
+  "MESA_VERSION|$PIN_MESA|^[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+$" \
+  "FLM_VERSION|$PIN_FLM|^[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+$" \
+  "HRX_VERSION|$PIN_HRX|^[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+$" \
+  "XRT_VERSION|$PIN_XRT|^[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+$" \
+  "LOOM_VERSION|$PIN_LOOM|^[0-9]+\.[0-9]+\.[0-9]+(\.post[0-9]+)?$" \
+  "INFINITY_VERSION|$PIN_INFINITY|^[0-9]+\.[0-9]+\.[0-9]+(\.post[0-9]+)?$" \
+  "DIFFUSERS_VERSION|$PIN_DIFFUSERS|^[0-9]+\.[0-9]+\.[0-9]+(\.post[0-9]+)?$" \
+  "VLLM_OMNI_VERSION|$PIN_VLLM_OMNI|^[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?(\.post[0-9]+)?$" \
+  "LUCEBOX_REF|$PIN_LUCEBOX|^[0-9a-f]{40}$"; do
+  name=${pair%%|*}
+  rest=${pair#*|}
+  val=${rest%%|*}
+  re=${rest#*|}
   if printf '%s' "$val" | grep -qxE "$re"; then
     pass "$name format valid ($val)"
   else
@@ -436,6 +440,9 @@ out_has "no wheel supplied compiles the pinned release" "no prebuilt vLLM wheel"
 log_has "vllm pins fedora-minimal by digest" "FEDORA_RUNTIME_BASE=registry.fedoraproject.org/fedora-minimal:45@sha256:"
 log_has "vllm uses --pull=missing" "--pull=missing"
 log_has "the compile targets the pinned release without a patch" "--target vllm.*VLLM_SRC_REF=v0.35.0.*VLLM_SRC_PATCH= .*VLLM_WHEEL_STAGE=wheel-src"
+make -n --no-print-directory vllm-wheel >"$tmp/out" 2>&1
+out_has "vllm-wheel pins fedora-minimal by digest" "FEDORA_RUNTIME_BASE=registry.fedoraproject.org/fedora-minimal:45@sha256:"
+out_has "vllm-wheel uses --pull=missing" "--pull=missing"
 run_target vllm 0 VLLM_WHL=https://example.invalid/vllm-test.whl
 log_has "one torch device extra per GPU target" "TORCH_DEVICE_EXTRAS=device-gfx1100,device-gfx1150,device-gfx1151,device-gfx1201"
 log_has "auto mode checks the supplied wheel first" "--target closure.*VLLM_WHL=https://example.invalid/vllm-test.whl"

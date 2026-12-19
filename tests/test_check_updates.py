@@ -5,11 +5,15 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.request
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPO_ROOT / ".github" / "scripts" / "check_updates.py"
@@ -443,6 +447,235 @@ class TestCheckUpdates(unittest.TestCase):
                 cu.affected_engines(cu.load_pins_from_git(repo, c1), cu.load_pins_from_git(repo, c2)),
                 "",
             )
+
+    def test_http_client_strips_auth_on_redirect(self) -> None:
+        client = cu.HttpClient(github_token="gh-secret")
+        req = client.build_request(
+            "https://ghcr.io/v2/roundhouse-is/llamacpp/blobs/sha256:abc",
+            {"Authorization": "Bearer ghcr-tok"},
+        )
+        self.assertIn("Authorization", req.unredirected_hdrs)
+        self.assertNotIn("Authorization", req.headers)
+        redirected = urllib.request.HTTPRedirectHandler().redirect_request(
+            req,
+            None,
+            307,
+            "Temporary Redirect",
+            {},
+            "https://pkg-containers.githubusercontent.com/blob?sig=1",
+        )
+        assert redirected is not None
+        self.assertNotIn("Authorization", redirected.headers)
+        self.assertNotIn("Authorization", redirected.unredirected_hdrs)
+
+        gh_req = client.build_request("https://api.github.com/repos/a/b/commits/HEAD")
+        self.assertEqual(gh_req.unredirected_hdrs.get("Authorization"), "Bearer gh-secret")
+        self.assertNotIn("Authorization", gh_req.headers)
+
+    def test_apply_tier2_against_real_repo_docs_and_prewrite_validation(self) -> None:
+        real_pins = cu.load_pins(REPO_ROOT)
+        new_loom_sha = "1" * 64
+        new_build = "registry.fedoraproject.org/fedora:45@sha256:" + "a" * 64
+        new_rt = "registry.fedoraproject.org/fedora-minimal:45@sha256:" + "b" * 64
+        updates = {
+            "FEDORA_BUILD_BASE": {"old": real_pins["FEDORA_BUILD_BASE"], "new": new_build},
+            "FEDORA_RUNTIME_BASE": {"old": real_pins["FEDORA_RUNTIME_BASE"], "new": new_rt},
+            "MESA_VERSION": {"old": real_pins["MESA_VERSION"], "new": "26.3.9-1.fc45"},
+            "FLM_VERSION": {"old": real_pins["FLM_VERSION"], "new": "1.0.99-1.fc45"},
+            "LOOM_VERSION": {"old": real_pins["LOOM_VERSION"], "new": "0.4.0"},
+            "LOOM_WHL_SHA256": {"old": real_pins["LOOM_WHL_SHA256"], "new": new_loom_sha},
+            "VLLM_OMNI_VERSION": {"old": "0.35.0", "new": "0.35.1"},
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for rel in (*cu.PIN_FILES, *cu.DOC_SYNC_FILES):
+                dst = root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(REPO_ROOT / rel, dst)
+
+            # Verify invalid old value fails BEFORE writing versions/*.mk.
+            orig_common = (root / "versions/common.mk").read_text(encoding="utf-8")
+            with self.assertRaises(ValueError):
+                cu.apply_tier2(
+                    root,
+                    {
+                        "tier2": {
+                            "FEDORA_BUILD_BASE": {"old": "no-digest-here", "new": new_build},
+                        }
+                    },
+                )
+            self.assertEqual((root / "versions/common.mk").read_text(encoding="utf-8"), orig_common)
+            with self.assertRaises(ValueError):
+                cu.apply_tier2(
+                    root,
+                    {
+                        "tier2": {
+                            "LOOM_WHL_SHA256": {"old": "short", "new": new_loom_sha},
+                        }
+                    },
+                )
+
+            # Rewrite VLLM_OMNI_VERSION to final 0.35.0 to test non-clobbering of vLLM refs.
+            amd_text = (root / "versions/amd.mk").read_text(encoding="utf-8")
+            (root / "versions/amd.mk").write_text(
+                amd_text.replace(real_pins["VLLM_OMNI_VERSION"], "0.35.0", 1), encoding="utf-8"
+            )
+            cu.apply_tier2(root, {"tier2": updates})
+            mat = (root / "docs/reference/matrix-and-tags.md").read_text(encoding="utf-8")
+            self.assertIn("localhost/loom:rocm-0.4.0-import", mat)
+            self.assertIn("localhost/loom:vulkan-mesa26.3.9-1.fc45-0.4.0-import", mat)
+            self.assertIn("localhost/llamacpp:vulkan-mesa26.3.9-1.fc45-b11515", mat)
+            self.assertIn("localhost/flm:1.0.99-1.fc45-hrx0.3.0-8.fc45", mat)
+            self.assertIn(f"{new_loom_sha[:16]}...", mat)
+            # vLLM refs must NOT be corrupted by VLLM_OMNI_VERSION 0.35.0 -> 0.35.1.
+            self.assertIn("v0.35.0", mat)
+            self.assertIn("0.34.0/0.35.0", mat)
+            # HRX version must NOT be corrupted by LOOM_VERSION 0.3.0 -> 0.4.0.
+            self.assertIn("hrx0.3.0-8.fc45", mat)
+            self.assertIn("0.3.0-8.fc45", mat)
+
+    def test_vllm_omni_final_does_not_bounce_to_rc_and_post_validators(self) -> None:
+        pins = _base_pins()
+        pins["VLLM_OMNI_VERSION"] = "0.35.0"
+        responses: dict[str, cu.HttpResponse | Exception] = {
+            "https://pypi.org/pypi/vllm-omni/json": json_resp(
+                {
+                    "releases": {
+                        "0.35.0": [
+                            {
+                                "filename": "vllm_omni-0.35.0-py3-none-any.whl",
+                                "url": "https://files.pythonhosted.org/packages/1/vllm_omni-0.35.0-py3-none-any.whl",
+                                "digests": {"sha256": "1" * 64},
+                            }
+                        ],
+                        "0.35.1rc1": [
+                            {
+                                "filename": "vllm_omni-0.35.1rc1-py3-none-any.whl",
+                                "url": "https://files.pythonhosted.org/packages/2/vllm_omni-0.35.1rc1-py3-none-any.whl",
+                                "digests": {"sha256": "2" * 64},
+                            }
+                        ],
+                    }
+                }
+            ),
+        }
+        updates, rows, _ = cu.check_tier2(pins, FakeHttpClient(responses))
+        self.assertNotIn("VLLM_OMNI_VERSION", updates)
+        omni_row = next(r for r in rows if r["pin"] == "VLLM_OMNI_VERSION")
+        self.assertFalse(omni_row["changed"])
+        # .postN versions must pass PIN_VALIDATORS.
+        self.assertIsNotNone(cu.PIN_VALIDATORS["DIFFUSERS_VERSION"].match("0.43.0.post1"))
+        self.assertIsNotNone(cu.PIN_VALIDATORS["VLLM_OMNI_VERSION"].match("0.35.0.post1"))
+        self.assertIsNotNone(cu.PIN_VALIDATORS["LOOM_VERSION"].match("0.3.0.post2"))
+
+    def test_tier2_isolates_source_errors_and_compare_404(self) -> None:
+        pins = _base_pins()
+        new_lb_sha = "8" * 40
+        responses: dict[str, cu.HttpResponse | Exception] = {
+            "https://registry.fedoraproject.org/v2/fedora/manifests/45": RuntimeError("boom"),
+            "https://registry.fedoraproject.org/v2/fedora-minimal/manifests/45": cu.HttpResponse(
+                b"{}", {"docker-content-digest": "sha256:" + "9" * 64}
+            ),
+            "https://api.github.com/repos/Luce-Org/lucebox/commits/HEAD": json_resp({"sha": new_lb_sha}),
+            # /compare intentionally omitted -> raises HttpNotFoundError (404)
+        }
+        updates, rows, _ = cu.check_tier2(pins, FakeHttpClient(responses))
+        self.assertIn("FEDORA_RUNTIME_BASE", updates)
+        self.assertEqual(updates["LUCEBOX_REF"]["new"], new_lb_sha)
+        by_pin = {r["pin"]: r for r in rows}
+        self.assertIn("check failed: boom", by_pin["FEDORA_BUILD_BASE"]["note"])
+        self.assertEqual(by_pin["MESA_VERSION"]["note"], "check failed: " + f"{pins['MESA_KOJI']}/")
+        self.assertEqual(by_pin["LUCEBOX_REF"]["note"], "commit count unavailable")
+
+    def test_affected_map_covers_all_version_file_vars(self) -> None:
+        non_rebuild = {
+            "STABLE_VER",
+            "STABLE_PY",
+            "STABLE_TORCH",
+            "STABLE_TORCHVISION",
+            "STABLE_TORCHAUDIO",
+            "STABLE_INDEX_BASE",
+            "STABLE_VLLM_REF",
+            "empty",
+            "space",
+            "GPU_TARGETS_ORIGIN",
+            "ROCM_SERIES",
+            "LINE_IS_GOFORWARD",
+            "family_of",
+            "GPU_FAMILIES",
+            "FAMILY",
+        }
+        texts = [
+            (REPO_ROOT / "versions/common.mk").read_text(encoding="utf-8"),
+            (REPO_ROOT / "versions/amd.mk").read_text(encoding="utf-8"),
+        ]
+        found_vars = set(cu.parse_make_pins_from_texts(texts))
+        missing = sorted(found_vars - set(cu.AFFECTED_MAP) - non_rebuild)
+        self.assertEqual(missing, [], f"unmapped version vars: {missing}")
+
+    def test_rocm_nightly_ghcr_index_and_main_github_output(self) -> None:
+        pins = _base_pins()
+        # Nightly ROCm SDK selection
+        nightly_html = (
+            "therock-dist-linux-multiarch-10.4.0a20261218.tar.gz "
+            "therock-dist-linux-multiarch-10.4.0a20261219.tar.gz "
+            "therock-dist-linux-multiarch-11.0.0a20261220.tar.gz"
+        )
+        latest, newer_major = cu.find_latest_rocm_sdk(
+            FakeHttpClient({cu.NIGHTLY_TARBALL_URL: text_resp(nightly_html)}),
+            "multiarch",
+            "10.4.0a20261218",
+        )
+        self.assertEqual(latest, "10.4.0a20261219")
+        self.assertIsNone(newer_major)
+
+        # Multi-arch OCI index path in ghcr_image_revision
+        amd64_man_digest = "sha256:" + "c" * 64
+        cfg_digest = "sha256:" + "d" * 64
+        idx_client = FakeHttpClient(
+            {
+                "https://ghcr.io/v2/roundhouse-is/llamacpp/manifests/master": json_resp(
+                    {
+                        "manifests": [
+                            {"platform": {"os": "linux", "architecture": "arm64"}, "digest": "sha256:" + "a" * 64},
+                            {"platform": {"os": "linux", "architecture": "amd64"}, "digest": amd64_man_digest},
+                        ]
+                    }
+                ),
+                f"https://ghcr.io/v2/roundhouse-is/llamacpp/manifests/{amd64_man_digest}": json_resp(
+                    {"config": {"digest": cfg_digest}}
+                ),
+                f"https://ghcr.io/v2/roundhouse-is/llamacpp/blobs/{cfg_digest}": json_resp(
+                    {"config": {"Labels": {"org.opencontainers.image.revision": "e" * 40}}}
+                ),
+            }
+        )
+        self.assertEqual(cu.ghcr_image_revision(idx_client, "roundhouse-is", "llamacpp", "master"), "e" * 40)
+
+        # main() writes GITHUB_OUTPUT cleanly for Tier 1
+        llama_head = "f" * 40
+        t1_responses: dict[str, cu.HttpResponse | Exception] = {
+            "https://api.github.com/repos/ggml-org/llama.cpp/commits/master": json_resp({"sha": llama_head}),
+            "https://api.github.com/repos/leejet/stable-diffusion.cpp/commits/master": json_resp({"sha": "2" * 40}),
+        }
+        t1_responses.update(_ghcr_manifest_pair("llamacpp", f"rocm{pins['ROCM_VERSION']}-{pins['ARCH_TAG']}-master", llama_head))
+        t1_responses.update(_ghcr_manifest_pair("llamacpp", f"vulkan-mesa{pins['MESA_VERSION']}-master", "0" * 40))
+        t1_responses.update(_ghcr_manifest_pair("sdcpp", f"rocm{pins['ROCM_VERSION']}-{pins['ARCH_TAG']}-master", "2" * 40))
+        t1_responses.update(_ghcr_manifest_pair("sdcpp", f"vulkan-mesa{pins['MESA_VERSION']}-master", "2" * 40))
+
+        with tempfile.TemporaryDirectory() as td:
+            gh_out = Path(td) / "github_output"
+            with (
+                mock.patch.object(cu, "load_pins", return_value=pins),
+                mock.patch.object(cu, "HttpClient", return_value=FakeHttpClient(t1_responses)),
+                mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(gh_out)}, clear=False),
+            ):
+                rc = cu.main(["--mode", "check", "--tier", "1", "--owner", "roundhouse-is"])
+            self.assertEqual(rc, 0)
+            out_text = gh_out.read_text(encoding="utf-8")
+            self.assertIn("tier1_engines=llamacpp-vulkan\n", out_text)
+            self.assertIn("tier2_has_updates=false\n", out_text)
+            self.assertIn("tier3_has_updates=false\n", out_text)
 
 
 if __name__ == "__main__":
