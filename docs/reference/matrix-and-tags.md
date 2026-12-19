@@ -295,16 +295,21 @@ When `ENABLE_CDNA=1` is passed, `GPU_TARGETS` expands to include `$(CDNA_TARGETS
 
 ## 5. GitHub CI/CD Workflows
 
-Two workflows exist.
+Three workflows exist.
 
-1. **`check-rocm-releases.yml` (monitor):**
-   - Runs daily at 06:00 UTC (and on manual dispatch).
-   - Asks `make` for `FAMILY` and `GO_FORWARD_VER`, then parses `stable.repo.amd.com/rocm/core/tarball/` (for GA pins) or `nightly.repo.amd.com/rocm/core/tarball/` (for nightly pins) within the pinned major series and picks the newest version for `FAMILY`.
-   - `.github/scripts/check_rocm_releases.py` fetches the HTML index directly over HTTPS using Python's standard library.
-   - Skips when an existing release tag already contains `-rocm<ver>-`.
-   - Dispatches `build-and-release.yml` with engines `llamacpp lucebox`. vLLM stays on the torch wheels pinned in `versions/amd.mk`, which are bumped by hand.
+1. **`check-updates.yml` (3-tier monitor and PR/issue bot):**
+   - Runs daily at 06:00 UTC for Tiers 2 and 3, weekly on Mondays at 07:00 UTC for Tier 1, and on manual dispatch (`tier`: `all`, `1`, `2`, `3`; `dry_run`: boolean).
+   - Uses stdlib-only `.github/scripts/check_updates.py` (no extra dependencies).
+   - **Tier 1 (floating `master` engines):** compares `ggml-org/llama.cpp` and `leejet/stable-diffusion.cpp` `master` HEAD against GHCR `org.opencontainers.image.revision` labels for `llamacpp`, `llamacpp-vulkan`, `sdcpp`, and `sdcpp-vulkan`; calls `build-and-release.yml` via `workflow_call` only for stale images.
+   - **Tier 2 (independent pins):** checks Fedora 45 multi-arch index digests, Koji `MESA_SIGNING_KEY`-signed Mesa builds (requiring both `mesa-vulkan-drivers` and `mesa-filesystem`), Copr `abn/amd-npu` builds with succeeded `fedora-45-x86_64` chroots, PyPI wheels (`hrx-loom`, `infinity-emb`, `diffusers`, and `vllm-omni` within the same `major.minor` as `GO_FORWARD_VLLM_REF`), and `LUCEBOX_REF`. Runs `tests/make-matrix.sh` and opens or updates a single rolling PR on `chore/automated-pin-updates` (uses optional secret `BACKSHOP_PR_TOKEN` when configured so `pull_request` CI triggers automatically; falls back to `GITHUB_TOKEN`).
+   - **Tier 3 (coupled stack):** checks TheRock ROCm SDK tarballs (`stable.repo.amd.com` for GA or `nightly.repo.amd.com` for nightlies, plus newer major series), `whl-next` PyTorch/torchvision/torchaudio, upstream vLLM releases, AMD prebuilt `vllm` and `amd-aiter` wheels, `vllm-omni` newer minor jumps, and FastFlowLM upstream vs Copr lag. Updates a single open tracking issue in place, and invokes `build-and-release.yml` with `llamacpp sdcpp lucebox` for a new same-major ROCm SDK release when no `-rocm<ver>-` release exists yet.
 
-2. **`build-and-release.yml` (build and publish):**
+2. **`build-on-pin-merge.yml` (rebuild on merged pin changes):**
+   - Triggers on `push` to `main` touching `versions/common.mk`, `versions/amd.mk`, or `engines/lucebox/lucebox.mk` (skipped when the commit message contains `[skip build]`).
+   - Runs `check_updates.py --mode affected-engines` against the git diff to ignore comment-only edits and map changed pins to the minimal set of affected engines (or `all` for `FEDORA_RUNTIME_BASE`, `FEDORA_VERSION`, `GO_FORWARD_VER`, `ROCM_VERSION`, or `GPU_TARGETS`).
+   - Invokes `build-and-release.yml` via `workflow_call` (works with default `GITHUB_TOKEN`).
+
+3. **`build-and-release.yml` (build and publish):**
    - Triggers: `workflow_dispatch`, `workflow_call`, `repository_dispatch` (`build-container-release`), and `v*` tags.
    - Dispatch inputs: `engine` (`llamacpp`, `llamacpp-vulkan`, `sdcpp`, `sdcpp-vulkan`, `flm`, `flm-xrt`, `vllm`, `vllm-omni`, `pytorch`, `infinity`, `diffusers`, `diffusers-video`, `lucebox`, `loom`, `loom-vulkan`, or `all`, which builds all fifteen), `rocm_version`, `gpu_targets`, `mesa_version`, `flm_version`, `hrx_version`, and `xrt_version` (default to the `versions/` values), `source_ref` (llama.cpp ref for both backends), `publish_release`, `publish_images`.
    - Dispatch payload: `client_payload` carries `rocm_version`, `engine` (may be a space-separated list), and `source_ref`.

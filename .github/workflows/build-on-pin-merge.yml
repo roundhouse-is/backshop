@@ -1,0 +1,69 @@
+name: Build On Pin Merge
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'versions/common.mk'
+      - 'versions/amd.mk'
+      - 'engines/lucebox/lucebox.mk'
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      engines: ${{ steps.affected.outputs.engines }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Detect Affected Engines
+        id: affected
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if git log -1 --format=%B "$AFTER" | grep -q '\[skip build\]'; then
+            echo "Commit requests [skip build]; skipping."
+            echo "engines=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="$BEFORE"
+          if [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            if git rev-parse --verify "${AFTER}~1" >/dev/null 2>&1; then
+              base="${AFTER}~1"
+            else
+              echo "No parent commit available; skipping."
+              echo "engines=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          python3 .github/scripts/check_updates.py \
+            --mode affected-engines \
+            --base "$base" \
+            --head "$AFTER"
+
+  build:
+    needs: detect
+    if: needs.detect.outputs.engines != ''
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/build-and-release.yml
+    with:
+      engine: ${{ needs.detect.outputs.engines }}
+      source_ref: master
+      publish_release: true
+      publish_images: true
+    secrets: inherit
