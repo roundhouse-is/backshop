@@ -64,9 +64,62 @@ on:
         default: true
         type: boolean
 
-  # Sent by check-rocm-releases.yml with client_payload {rocm_version, engine, source_ref}.
+  # Sent by check-updates.yml or external dispatchers with client_payload {rocm_version, engine, source_ref}.
   repository_dispatch:
     types: [build-container-release]
+
+  workflow_call:
+    inputs:
+      engine:
+        description: 'Serving engine(s) to build (space-separated list or all)'
+        required: false
+        default: 'llamacpp'
+        type: string
+      rocm_version:
+        description: 'ROCm SDK version (empty: versions/amd.mk default)'
+        required: false
+        default: ''
+        type: string
+      source_ref:
+        description: 'llama.cpp / sd.cpp source reference'
+        required: false
+        default: 'master'
+        type: string
+      gpu_targets:
+        description: 'GPU architectures, semicolon separated'
+        required: false
+        default: ''
+        type: string
+      mesa_version:
+        description: 'Mesa build for Vulkan images'
+        required: false
+        default: ''
+        type: string
+      flm_version:
+        description: 'fastflowlm build for flm images'
+        required: false
+        default: ''
+        type: string
+      hrx_version:
+        description: 'hrx build for flm images'
+        required: false
+        default: ''
+        type: string
+      xrt_version:
+        description: 'xrt build for flm-xrt images'
+        required: false
+        default: ''
+        type: string
+      publish_release:
+        description: 'Publish a GitHub Release with assets'
+        required: false
+        default: true
+        type: boolean
+      publish_images:
+        description: 'Push built container images to GHCR'
+        required: false
+        default: true
+        type: boolean
 
   push:
     tags:
@@ -109,16 +162,16 @@ jobs:
       resolved_hrx: ${{ steps.matrix.outputs.resolved_hrx }}
       resolved_xrt: ${{ steps.matrix.outputs.resolved_xrt }}
     env:
-      ENGINE_IN: ${{ github.event.client_payload.engine || github.event.inputs.engine || 'llamacpp' }}
-      ROCM_VERSION_IN: ${{ github.event.client_payload.rocm_version || github.event.inputs.rocm_version }}
-      SOURCE_REF_IN: ${{ github.event.client_payload.source_ref || github.event.inputs.source_ref || 'master' }}
-      GPU_TARGETS_IN: ${{ github.event.inputs.gpu_targets }}
-      MESA_VERSION_IN: ${{ github.event.inputs.mesa_version }}
-      FLM_VERSION_IN: ${{ github.event.inputs.flm_version }}
-      HRX_VERSION_IN: ${{ github.event.inputs.hrx_version }}
-      XRT_VERSION_IN: ${{ github.event.inputs.xrt_version }}
-      PUBLISH_RELEASE_IN: ${{ github.event.inputs.publish_release || 'true' }}
-      PUBLISH_IMAGES_IN: ${{ github.event.inputs.publish_images || 'true' }}
+      ENGINE_IN: ${{ inputs.engine || github.event.client_payload.engine || 'llamacpp' }}
+      ROCM_VERSION_IN: ${{ inputs.rocm_version || github.event.client_payload.rocm_version }}
+      SOURCE_REF_IN: ${{ inputs.source_ref || github.event.client_payload.source_ref || 'master' }}
+      GPU_TARGETS_IN: ${{ inputs.gpu_targets }}
+      MESA_VERSION_IN: ${{ inputs.mesa_version }}
+      FLM_VERSION_IN: ${{ inputs.flm_version }}
+      HRX_VERSION_IN: ${{ inputs.hrx_version }}
+      XRT_VERSION_IN: ${{ inputs.xrt_version }}
+      PUBLISH_RELEASE_IN: ${{ inputs.publish_release != false }}
+      PUBLISH_IMAGES_IN: ${{ inputs.publish_images != false }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -389,8 +442,14 @@ jobs:
             sdcpp-vulkan) make sdcpp BACKEND=vulkan SBOM=1 ;;
             flm)          make flm SBOM=1 ;;
             flm-xrt)      make flm/xrt SBOM=1 ;;
-            loom)         make loom SBOM=1 ;;
-            loom-vulkan)  make loom BACKEND=vulkan SBOM=1 ;;
+            loom)
+              make loom SBOM=1
+              make loom/import SBOM=1
+              ;;
+            loom-vulkan)
+              make loom BACKEND=vulkan SBOM=1
+              make loom/import BACKEND=vulkan SBOM=1
+              ;;
             *) echo "unknown non-rocm engine: $ENGINE_ITEM"; exit 1 ;;
           esac
           if [ "$PUBLISH_IMAGES" = "true" ]; then
@@ -538,6 +597,15 @@ jobs:
       - name: Prepare Release Notes
         run: |
           mkdir -p release-assets
+          while IFS= read -r -d '' f; do
+            base=$(basename "$f")
+            if [ -e "release-assets/$base" ]; then
+              echo "duplicate release asset filename: $base" >&2
+              exit 1
+            fi
+            mv "$f" "release-assets/$base"
+          done < <(find release-assets -mindepth 2 -type f -print0)
+          find release-assets -mindepth 1 -type d -empty -delete
           {
             echo "# Release ${RELEASE_TAG}"
             echo

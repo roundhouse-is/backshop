@@ -36,7 +36,7 @@ bases: ## Build both shared ROCm SDK bases (no GPU needed)
 rocm-build: ## Build the ROCm toolchain base (--target build): ROCM_VERSION=... GPU_TARGETS=...
 	@test -f "$(ROCM_DIST)/$(ROCM_TARBALL)" || { echo "tarball missing — run 'make rocm-fetch' first"; exit 2; }
 	$(PODMAN) build --target build --tag '$(BUILD_IMAGE)' \
-	  --build-arg 'FEDORA_VERSION=$(FEDORA_VERSION)' \
+	  --build-arg 'FEDORA_RUNTIME_BASE=$(FEDORA_RUNTIME_BASE)' \
 	  --build-arg 'ROCM_VERSION=$(ROCM_VERSION)' \
 	  --build-arg 'THEROCK_TARBALL=$(ROCM_TARBALL)' \
 	  --build-arg 'GPU_TARGETS=$(GPU_TARGETS)' \
@@ -46,7 +46,7 @@ rocm-build: ## Build the ROCm toolchain base (--target build): ROCM_VERSION=... 
 rocm-runtime: ## Build the slim ROCm runtime base (--target runtime): ROCM_VERSION=... GPU_TARGETS=...
 	@test -f "$(ROCM_DIST)/$(ROCM_TARBALL)" || { echo "tarball missing — run 'make rocm-fetch' first"; exit 2; }
 	$(PODMAN) build --target runtime --tag '$(RUNTIME_IMAGE)' \
-	  --build-arg 'FEDORA_VERSION=$(FEDORA_VERSION)' \
+	  --build-arg 'FEDORA_RUNTIME_BASE=$(FEDORA_RUNTIME_BASE)' \
 	  --build-arg 'ROCM_VERSION=$(ROCM_VERSION)' \
 	  --build-arg 'THEROCK_TARBALL=$(ROCM_TARBALL)' \
 	  --build-arg 'GPU_TARGETS=$(GPU_TARGETS)' \

@@ -27,6 +27,7 @@ infinity: ## Build Infinity on the torch-only ROCm image: [INFINITY_VERSION=... 
 	  --build-arg 'INFINITY_TRANSFORMERS=$(INFINITY_TRANSFORMERS)' \
 	  --build-arg 'GPU_TARGETS=$(GPU_TARGETS)' \
 	  --layers \
+	  --pull=never \
 	  $(PODMAN_BUILD_ARGS) \
 	  --file engines/infinity/Containerfile.rocm engines/infinity
 	@echo "built: $(INFINITY_IMG)  (infinity=$(INFINITY_VERSION), base=$(INFINITY_BASE_IMG))"

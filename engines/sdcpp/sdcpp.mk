@@ -28,7 +28,10 @@ sdcpp/vulkan: ## Build stable-diffusion.cpp on Vulkan (Mesa RADV): [SDCPP_REF=<r
 sdcpp-vulkan: sdcpp/vulkan
 
 _sdcpp-rocm:
+	@case '$(SDCPP_REF)' in -*) printf '%s\n' 'SDCPP_REF must not start with "-"' >&2; exit 2 ;; esac
 	$(rocm_bases_preflight)
+	@cb=$(call cachebust,$(SDCPP_REPO),$(SDCPP_REF)); \
+	commit=$$(printf '%s' "$$cb" | grep -xE '[0-9a-f]{40}' || echo unresolved); \
 	$(PODMAN) build \
 	  --target serve \
 	  --tag '$(SDCPP_IMG)' \
@@ -39,8 +42,10 @@ _sdcpp-rocm:
 	  --build-arg 'SDCPP_REPO=$(SDCPP_REPO)' \
 	  --build-arg 'SDCPP_REF=$(SDCPP_REF)' \
 	  --build-arg 'SD_EXTRA_CMAKE_ARGS=$(SD_EXTRA_CMAKE_ARGS)' \
-	  --build-arg "CACHEBUST=$(call cachebust,$(SDCPP_REPO),$(SDCPP_REF))" \
+	  --build-arg "CACHEBUST=$$cb" \
+	  --build-arg "SDCPP_COMMIT=$$commit" \
 	  --layers \
+	  --pull=never \
 	  $(PODMAN_BUILD_ARGS) \
 	  --file engines/sdcpp/Containerfile.rocm engines/sdcpp
 	@echo "built: $(SDCPP_IMG)  (ref=$(SDCPP_REF), targets=$(GPU_TARGETS))"

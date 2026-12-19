@@ -8,7 +8,7 @@
 # Reference: AGENTS.md §3.6-§3.9; docs/adr/0004-vllm-devendor-pipeline.md.
 # ---------------------------------------------------------------------------
 
-ARG FEDORA_VERSION
+ARG FEDORA_RUNTIME_BASE
 ARG BUILD_IMAGE
 ARG RUNTIME_IMAGE
 ARG ROCM_PATH=/opt/rocm
@@ -92,13 +92,13 @@ RUN --mount=type=cache,target=/ccache,sharing=locked \
     echo "== built vLLM wheel =="; ls -lh /wheels/vllm-*.whl; \
     python -m zipfile -l /wheels/vllm-*.whl | awk '/\.abi3\.so/{print $1}'
 
-FROM registry.fedoraproject.org/fedora-minimal:${FEDORA_VERSION} AS wheel-none
+FROM ${FEDORA_RUNTIME_BASE} AS wheel-none
 RUN mkdir -p /wheels
 
 FROM ${VLLM_WHEEL_STAGE} AS wheel
 
 # Build a relocatable venv with the de-vendored wheels (AGENTS.md §3.6).
-FROM registry.fedoraproject.org/fedora-minimal:${FEDORA_VERSION} AS venv-build
+FROM ${FEDORA_RUNTIME_BASE} AS venv-build
 ARG PYVER TORCH_INDEX TORCH_VERSION TORCHVISION_VERSION TORCHAUDIO_VERSION TORCH_DEVICE_EXTRAS
 ARG FLASH_ATTN_WHL AITER_WHL VLLM_WHL
 ARG VENV WITH_VLLM GPU_TARGETS

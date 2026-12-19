@@ -50,6 +50,7 @@ _lucebox-build:
 	  --build-arg 'PATCH_SCRIPT=$(LUCEBOX_PATCH)' \
 	  --build-arg 'ENABLE_BSA=$(LUCEBOX_ENABLE_BSA)' \
 	  --layers \
+	  --pull=never \
 	  $(PODMAN_BUILD_ARGS) \
 	  --file engines/lucebox/Containerfile.rocm engines/lucebox
 	@echo "built: $(LUCEBOX_IMG)  (ref=$(LUCEBOX_REF), targets=$(LUCEBOX_GPU_TARGETS), bsa=$(LUCEBOX_ENABLE_BSA))"

@@ -31,6 +31,7 @@ diffusers: ## Build Diffusers on the torch-only ROCm image: [VARIANT=serve|video
 	  --build-arg 'DIFFUSERS_WHL_SHA256=$(DIFFUSERS_WHL_SHA256)' \
 	  --build-arg 'GPU_TARGETS=$(GPU_TARGETS)' \
 	  --layers \
+	  --pull=never \
 	  $(PODMAN_BUILD_ARGS) \
 	  --file engines/diffusers/Containerfile.rocm engines/diffusers
 	@echo "built: $(DIFFUSERS_IMG)  (diffusers=$(DIFFUSERS_VERSION), variant=$(DIFFUSERS_VARIANT), base=$(DIFFUSERS_BASE_IMG))"

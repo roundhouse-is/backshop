@@ -36,7 +36,10 @@ llamacpp/vulkan: ## Build llama.cpp on Vulkan (Mesa RADV): REF=<ref> [VARIANT=se
 llamacpp-vulkan: llamacpp/vulkan
 
 _llamacpp-rocm:
+	@case '$(REF)' in -*) printf '%s\n' 'REF must not start with "-"' >&2; exit 2 ;; esac
 	$(rocm_bases_preflight)
+	@cb=$(call cachebust,$(LLAMACPP_REPO),$(REF)); \
+	commit=$$(printf '%s' "$$cb" | grep -xE '[0-9a-f]{40}' || echo unresolved); \
 	$(PODMAN) build \
 	  --target $(VARIANT) \
 	  --tag '$(IMG)' \
@@ -49,8 +52,10 @@ _llamacpp-rocm:
 	  --build-arg 'LLAMA_BUILD_EXAMPLES=$(LLAMA_BUILD_EXAMPLES)' \
 	  --build-arg 'LLAMA_EXTRA_TARGETS=$(if $(filter bench,$(VARIANT)),$(LLAMA_BENCH_TARGETS))' \
 	  --build-arg 'LLAMA_EXTRA_CMAKE_ARGS=$(LLAMA_EXTRA_CMAKE_ARGS)' \
-	  --build-arg "CACHEBUST=$(call cachebust,$(LLAMACPP_REPO),$(REF))" \
+	  --build-arg "CACHEBUST=$$cb" \
+	  --build-arg "LLAMACPP_COMMIT=$$commit" \
 	  --layers \
+	  --pull=never \
 	  $(PODMAN_BUILD_ARGS) \
 	  --file engines/llamacpp/Containerfile.rocm engines/llamacpp
 	@echo "built: $(IMG)  (ref=$(REF), variant=$(VARIANT), targets=$(GPU_TARGETS))"

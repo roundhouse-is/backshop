@@ -92,13 +92,14 @@ CLEAN_REPOS += vllm pytorch vllm-wheel
 vllm: ## Build vLLM on ROCm SDK base: [VLLM_SOURCE=auto|prebuilt|source] [VLLM_WHL=<url>] [VLLM_REPO=... VLLM_REF=<ref>] [GPU_TARGETS=...] [WITH_VLLM=0|1 SBOM=1]
 	$(torch_preflight)
 	 build() { $(PODMAN) build \
-	   --build-arg 'FEDORA_VERSION=$(FEDORA_VERSION)' \
+	   --build-arg 'FEDORA_RUNTIME_BASE=$(FEDORA_RUNTIME_BASE)' \
 	   --build-arg 'BUILD_IMAGE=$(BUILD_IMAGE)' \
 	   --build-arg 'RUNTIME_IMAGE=$(RUNTIME_IMAGE)' \
 	   --build-arg 'GPU_TARGETS=$(GPU_TARGETS)' \
 	   --build-arg 'WITH_VLLM=$(WITH_VLLM)' \
 	   --build-arg 'VENV=$(if $(filter 0,$(WITH_VLLM)),/opt/pytorch-venv,/opt/vllm-venv)' \
 	   $(VLLM_WHEEL_ARGS) \
+	   --pull=missing \
 	   $(PODMAN_BUILD_ARGS) \
 	   --file engines/vllm/Containerfile.rocm "$$@" engines/vllm; }; \
 	 prebuilt=(--build-arg 'VLLM_WHL=$(VLLM_PREBUILT)'); \
@@ -131,7 +132,7 @@ pytorch: ## Build de-vendored PyTorch base image on ROCm SDK base (alias for vll
 vllm-wheel: ## Build one vLLM wheel for GPU_TARGETS into dist/ (VLLM_REF=... to override): VLLM_WHL=<that url> reuses it
 	$(torch_preflight)
 	$(PODMAN) build --target wheel-src --tag '$(VLLM_WHEEL_IMG)' \
-	  --build-arg 'FEDORA_VERSION=$(FEDORA_VERSION)' \
+	  --build-arg 'FEDORA_RUNTIME_BASE=$(FEDORA_RUNTIME_BASE)' \
 	  --build-arg 'BUILD_IMAGE=$(BUILD_IMAGE)' \
 	  --build-arg 'RUNTIME_IMAGE=$(RUNTIME_IMAGE)' \
 	  --build-arg 'GPU_TARGETS=$(GPU_TARGETS)' \
@@ -141,6 +142,7 @@ vllm-wheel: ## Build one vLLM wheel for GPU_TARGETS into dist/ (VLLM_REF=... to 
 	  --build-arg 'VLLM_SRC_PATCH=$(VLLM_WHEEL_PATCH)' \
 	  --build-arg VLLM_WHEEL_STAGE=wheel-src \
 	  --build-arg 'CACHEBUST=$(VLLM_WHEEL_REF)' \
+	  --pull=missing \
 	  $(PODMAN_BUILD_ARGS) \
 	  --file engines/vllm/Containerfile.rocm engines/vllm
 	@mkdir -p dist

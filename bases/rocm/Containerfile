@@ -6,13 +6,13 @@
 # Reference: AGENTS.md §1, §3.2; docs/adr/0001-comgr-retention-gfx1201.md.
 # ---------------------------------------------------------------------------
 
-ARG FEDORA_VERSION
+ARG FEDORA_RUNTIME_BASE
 ARG ROCM_VERSION
 ARG THEROCK_TARBALL
 ARG GPU_TARGETS
 ARG ROCM_PATH=/opt/rocm
 
-FROM registry.fedoraproject.org/fedora-minimal:${FEDORA_VERSION} AS build
+FROM ${FEDORA_RUNTIME_BASE} AS build
 ARG ROCM_VERSION GPU_TARGETS ROCM_PATH THEROCK_TARBALL
 
 RUN --mount=type=cache,target=/var/cache/dnf,sharing=locked \
@@ -106,7 +106,7 @@ RUN set -eu; \
     echo "== all .so by size =="; find /slim/lib -name '*.so*' -type f -printf '%s\t%p\n' | sort -rn | awk '{printf "%6.1f MB  %s\n",$1/1048576,$2}'
 # Never strip .so files on TheRock (ADR 0003: 64K page alignment).
 
-FROM registry.fedoraproject.org/fedora-minimal:${FEDORA_VERSION} AS runtime
+FROM ${FEDORA_RUNTIME_BASE} AS runtime
 ARG ROCM_VERSION GPU_TARGETS ROCM_PATH
 
 RUN --mount=type=cache,target=/var/cache/dnf,sharing=locked \
