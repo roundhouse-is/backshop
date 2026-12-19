@@ -7,7 +7,9 @@ set -eu
 # wavefront-size check, breaking the host pass where __AMDGCN_WAVEFRONT_SIZE__
 # defaults to 64. Upstream merged the guard; keep the sed fallback for older refs.
 f=server/src/flashprefill_kernels.hip.cu
-if grep -q '__HIP_DEVICE_COMPILE__' "$f"; then
+if [ ! -f "$f" ]; then
+    echo "$f retired upstream (no wavefront-guard patch needed)"
+elif grep -q '__HIP_DEVICE_COMPILE__' "$f"; then
     echo "wavefront guard already gated on __HIP_DEVICE_COMPILE__ upstream"
 else
     sed -i \
