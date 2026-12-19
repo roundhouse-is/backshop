@@ -27,11 +27,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: check-updates
+  cancel-in-progress: false
+
 jobs:
   check:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: read
       pull-requests: write
       issues: write
     outputs:
@@ -82,6 +87,7 @@ jobs:
         id: run_check
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          GHCR_TOKEN: ${{ github.token }}
           TIER: ${{ steps.resolve.outputs.tier }}
           OWNER: ${{ steps.resolve.outputs.owner }}
         run: |
@@ -110,11 +116,21 @@ jobs:
             exit 0
           fi
           tests/make-matrix.sh
+          python3 -m unittest tests/test_check_updates.py
           git add versions/common.mk versions/amd.mk engines/lucebox/lucebox.mk docs/reference/matrix-and-tags.md docs/reference/environment-variables.md
           git commit -m "chore(versions): bump pinned dependencies"
           git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
-          git push --force-with-lease origin "HEAD:refs/heads/$branch"
           existing=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if git rev-parse --verify "refs/remotes/origin/$branch" >/dev/null 2>&1 \
+             && git diff --quiet "refs/remotes/origin/$branch" HEAD; then
+            echo "Rolling branch $branch already has identical tree; skipping push."
+            if [ -n "$existing" ]; then
+              echo "Open PR #$existing already up to date; skipping edit."
+              exit 0
+            fi
+          else
+            git push --force-with-lease origin "HEAD:refs/heads/$branch"
+          fi
           if [ -n "$existing" ]; then
             gh pr edit "$existing" --title "chore(versions): bump pinned dependencies" --body-file pr.md
           else
@@ -127,7 +143,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           title="[updates] Coupled ROCm / Torch / vLLM stack updates"
-          existing=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
+          existing=$(gh issue list --state open --limit 100 --json number,title \
             | python3 -c 'import json,sys; t=sys.argv[1]; items=json.load(sys.stdin); print(next((str(i["number"]) for i in items if i["title"]==t), ""))' "$title")
           if [ -n "$existing" ]; then
             gh issue edit "$existing" --body-file issue.md
@@ -142,7 +158,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LATEST: ${{ steps.run_check.outputs.rocm_sdk_latest }}
         run: |
-          if gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -q -- "-rocm${LATEST}-"; then
+          if gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -qF -- "-rocm${LATEST}-"; then
             echo "release for ROCm ${LATEST} already exists"
             echo "dispatch=false" >> "$GITHUB_OUTPUT"
           else

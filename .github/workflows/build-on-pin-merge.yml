@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-on-pin-merge
+  cancel-in-progress: false
+
 jobs:
   detect:
     runs-on: ubuntu-latest

@@ -85,6 +85,14 @@ AFFECTED_MAP: dict[str, list[str] | str] = {
         "loom-vulkan",
     ],
     "MESA_VERSION": ["llamacpp-vulkan", "sdcpp-vulkan", "loom-vulkan"],
+    "MESA_KOJI": ["llamacpp-vulkan", "sdcpp-vulkan", "loom-vulkan"],
+    "MESA_SIGNING_KEY": ["llamacpp-vulkan", "sdcpp-vulkan", "loom-vulkan"],
+    "COPR_URL": ["flm", "flm-xrt"],
+    "COPR_KEY_URL": ["flm", "flm-xrt"],
+    "COPR_KEY_FPR": ["flm", "flm-xrt"],
+    "ENABLE_CDNA": "all",
+    "CDNA_TARGETS": "all",
+    "GO_FORWARD_SERIES": "all",
     "FLM_VERSION": ["flm", "flm-xrt"],
     "HRX_VERSION": ["flm"],
     "XRT_VERSION": ["flm-xrt"],
@@ -139,6 +147,7 @@ AFFECTED_MAP: dict[str, list[str] | str] = {
         "vllm",
         "vllm-omni",
     ],
+    "GO_FORWARD_FRAMEWORKS": ["vllm", "vllm-omni"],
     "GO_FORWARD_VLLM_REF": ["vllm", "vllm-omni"],
     "GO_FORWARD_VLLM_WHL": ["vllm", "vllm-omni"],
     "GO_FORWARD_VLLM_PATCH": ["vllm", "vllm-omni"],
@@ -192,10 +201,12 @@ PIN_VALIDATORS: dict[str, re.Pattern[str]] = {
     "FLM_VERSION": re.compile(r"^[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+$"),
     "HRX_VERSION": re.compile(r"^[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+$"),
     "XRT_VERSION": re.compile(r"^[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+$"),
-    "LOOM_VERSION": re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$"),
-    "INFINITY_VERSION": re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$"),
-    "DIFFUSERS_VERSION": re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$"),
-    "VLLM_OMNI_VERSION": re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$"),
+    "LOOM_VERSION": re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:\.post[0-9]+)?$"),
+    "INFINITY_VERSION": re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:\.post[0-9]+)?$"),
+    "DIFFUSERS_VERSION": re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:\.post[0-9]+)?$"),
+    "VLLM_OMNI_VERSION": re.compile(
+        r"^[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?(?:\.post[0-9]+)?$"
+    ),
     "LOOM_WHL_URL": re.compile(r"^https://files\.pythonhosted\.org/packages/\S+\.whl$"),
     "INFINITY_WHL_URL": re.compile(
         r"^https://files\.pythonhosted\.org/packages/\S+\.whl$"
@@ -213,15 +224,24 @@ PIN_VALIDATORS: dict[str, re.Pattern[str]] = {
     "LUCEBOX_REF": re.compile(r"^[0-9a-f]{40}$"),
 }
 
-VERSION_ONLY_PINS = {
+EVR_VERSION_PINS = {
     "MESA_VERSION",
     "FLM_VERSION",
     "HRX_VERSION",
     "XRT_VERSION",
+}
+
+PLAIN_VERSION_PINS = {
     "LOOM_VERSION",
     "INFINITY_VERSION",
     "DIFFUSERS_VERSION",
-    "VLLM_OMNI_VERSION",
+}
+
+SHA256_PINS = {
+    "LOOM_WHL_SHA256",
+    "INFINITY_WHL_SHA256",
+    "DIFFUSERS_WHL_SHA256",
+    "VLLM_OMNI_WHL_SHA256",
 }
 
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -273,7 +293,7 @@ class HttpClient:
         self.ghcr_token = ghcr_token or ""
         self._ghcr_tokens: dict[str, str] = {}
 
-    def get(self, url: str, headers: dict[str, str] | None = None) -> HttpResponse:
+    def build_request(self, url: str, headers: dict[str, str] | None = None) -> urllib.request.Request:
         req_headers = {"User-Agent": "backshop-update-check/1.0"}
         if headers:
             req_headers.update(headers)
@@ -285,7 +305,18 @@ class HttpClient:
         ):
             req_headers["Authorization"] = f"Bearer {self.github_token}"
             req_headers.setdefault("Accept", "application/vnd.github+json")
+        auth = None
+        for k in list(req_headers):
+            if k.lower() == "authorization":
+                auth = req_headers.pop(k)
         req = urllib.request.Request(url, headers=req_headers)
+        if auth:
+            # Keep credentials off cross-host redirects (e.g. GHCR blob storage).
+            req.add_unredirected_header("Authorization", auth)
+        return req
+
+    def get(self, url: str, headers: dict[str, str] | None = None) -> HttpResponse:
+        req = self.build_request(url, headers)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 hdrs = {k.lower(): v for k, v in resp.headers.items()}
@@ -316,10 +347,6 @@ class HttpClient:
         return token
 
 
-def _strip_comment(value: str) -> str:
-    return value.strip()
-
-
 def parse_make_pins_from_texts(texts: list[str]) -> dict[str, str]:
     raw: dict[str, str] = {}
     for text in texts:
@@ -330,7 +357,7 @@ def parse_make_pins_from_texts(texts: list[str]) -> dict[str, str]:
             m = MAKE_ASSIGN_RE.match(stripped)
             if not m:
                 continue
-            name, op, val = m.group(1), m.group(2), _strip_comment(m.group(3))
+            name, op, val = m.group(1), m.group(2), m.group(3).strip()
             if op == "?=" and name in raw:
                 continue
             raw[name] = val
@@ -560,7 +587,7 @@ def find_latest_signed_mesa(
     )
     candidates: list[tuple[tuple[tuple[int, ...], tuple[int, ...], int], str, str]] = []
     fc_pat = re.compile(rf'href="([^"/]+\.fc{re.escape(fedora_ver)})/"')
-    for ver in versions[:5]:
+    for ver in versions[:10]:
         try:
             ver_html = client.get_text(f"{base}/{ver}/")
         except HttpNotFoundError:
@@ -715,24 +742,65 @@ def check_tier2(
         ("FEDORA_BUILD_BASE", "fedora"),
         ("FEDORA_RUNTIME_BASE", "fedora-minimal"),
     ):
-        digest = check_fedora_digest(client, repo, fedora_ver)
-        latest = f"registry.fedoraproject.org/{repo}:{fedora_ver}@{digest}"
-        record(pin_name, pins[pin_name], latest, "registry.fedoraproject.org")
+        try:
+            digest = check_fedora_digest(client, repo, fedora_ver)
+            latest = f"registry.fedoraproject.org/{repo}:{fedora_ver}@{digest}"
+            record(pin_name, pins[pin_name], latest, "registry.fedoraproject.org")
+        except Exception as exc:  # noqa: BLE001
+            rows.append(
+                {
+                    "pin": pin_name,
+                    "current": pins[pin_name],
+                    "latest": pins[pin_name],
+                    "changed": False,
+                    "source": "registry.fedoraproject.org",
+                    "note": f"check failed: {exc}",
+                }
+            )
 
     # Mesa Koji signed
-    latest_mesa = find_latest_signed_mesa(
-        client, pins["MESA_KOJI"], pins["MESA_SIGNING_KEY"], fedora_ver
-    )
-    if latest_mesa:
-        cur_evr = parse_rpm_evr(pins["MESA_VERSION"])
-        new_evr = parse_rpm_evr(latest_mesa)
-        if cur_evr and new_evr and new_evr > cur_evr:
-            record("MESA_VERSION", pins["MESA_VERSION"], latest_mesa, "koji-signed")
+    try:
+        latest_mesa = find_latest_signed_mesa(
+            client, pins["MESA_KOJI"], pins["MESA_SIGNING_KEY"], fedora_ver
+        )
+        if latest_mesa:
+            cur_evr = parse_rpm_evr(pins["MESA_VERSION"])
+            new_evr = parse_rpm_evr(latest_mesa)
+            if cur_evr and new_evr and new_evr > cur_evr:
+                record("MESA_VERSION", pins["MESA_VERSION"], latest_mesa, "koji-signed")
+            else:
+                record("MESA_VERSION", pins["MESA_VERSION"], pins["MESA_VERSION"], "koji-signed")
         else:
-            record("MESA_VERSION", pins["MESA_VERSION"], pins["MESA_VERSION"], "koji-signed")
+            rows.append(
+                {
+                    "pin": "MESA_VERSION",
+                    "current": pins["MESA_VERSION"],
+                    "latest": pins["MESA_VERSION"],
+                    "changed": False,
+                    "source": "koji-signed",
+                    "note": "no signed fc build returned",
+                }
+            )
+    except Exception as exc:  # noqa: BLE001
+        rows.append(
+            {
+                "pin": "MESA_VERSION",
+                "current": pins["MESA_VERSION"],
+                "latest": pins["MESA_VERSION"],
+                "changed": False,
+                "source": "koji-signed",
+                "note": f"check failed: {exc}",
+            }
+        )
 
     # Copr NPU
-    copr_latest = find_latest_copr_npu(client, pins["COPR_URL"], fedora_ver)
+    try:
+        copr_latest = find_latest_copr_npu(client, pins["COPR_URL"], fedora_ver)
+    except Exception as exc:  # noqa: BLE001
+        copr_latest = {}
+        copr_err = f"check failed: {exc}"
+    else:
+        copr_err = "no succeeded fc build returned"
     for pin_name in ("FLM_VERSION", "HRX_VERSION", "XRT_VERSION"):
         current = pins[pin_name]
         latest = copr_latest.get(pin_name)
@@ -744,7 +812,7 @@ def check_tier2(
                     "latest": current,
                     "changed": False,
                     "source": "copr",
-                    "note": "no succeeded fc build returned",
+                    "note": copr_err,
                 }
             )
             continue
@@ -762,10 +830,23 @@ def check_tier2(
         ("diffusers", "DIFFUSERS", "-py3-none-any.whl", False, None),
     ]
     for pkg, prefix, suffix, allow_pre, t_minor in wheel_specs:
-        best, _ = find_pypi_wheel(
-            client, pkg, suffix, allow_prerelease=allow_pre, target_minor=t_minor
-        )
         cur_ver = pins[f"{prefix}_VERSION"]
+        try:
+            best, _ = find_pypi_wheel(
+                client, pkg, suffix, allow_prerelease=allow_pre, target_minor=t_minor
+            )
+        except Exception as exc:  # noqa: BLE001
+            rows.append(
+                {
+                    "pin": f"{prefix}_VERSION",
+                    "current": cur_ver,
+                    "latest": cur_ver,
+                    "changed": False,
+                    "source": f"pypi:{pkg}",
+                    "note": f"check failed: {exc}",
+                }
+            )
+            continue
         if not best:
             rows.append(
                 {
@@ -795,47 +876,76 @@ def check_tier2(
         else:
             record(f"{prefix}_VERSION", cur_ver, cur_ver, f"pypi:{pkg}")
 
-    # vLLM-Omni: same major.minor as GO_FORWARD_VLLM_REF -> Tier 2 (rc -> final allowed)
+    # vLLM-Omni: same major.minor as GO_FORWARD_VLLM_REF -> Tier 2 (rc -> final allowed;
+    # prereleases allowed only while the pinned version is itself a prerelease).
     vllm_minor = release_major_minor(pins["GO_FORWARD_VLLM_REF"])
-    omni_best, omni_newer_minor = find_pypi_wheel(
-        client,
-        "vllm-omni",
-        "-py3-none-any.whl",
-        allow_prerelease=True,
-        target_minor=vllm_minor,
-    )
     cur_omni = pins["VLLM_OMNI_VERSION"]
-    if omni_best:
-        cur_key = parse_pep440(cur_omni)
-        new_key = parse_pep440(omni_best["version"])
-        if cur_key and new_key and new_key > cur_key:
-            record("VLLM_OMNI_VERSION", cur_omni, omni_best["version"], "pypi:vllm-omni")
-            updates["VLLM_OMNI_WHL_URL"] = {
-                "old": pins["VLLM_OMNI_WHL_URL"],
-                "new": omni_best["url"],
-                "source": "pypi:vllm-omni",
-            }
-            updates["VLLM_OMNI_WHL_SHA256"] = {
-                "old": pins["VLLM_OMNI_WHL_SHA256"],
-                "new": omni_best["sha256"],
-                "source": "pypi:vllm-omni",
-            }
+    omni_newer_minor: dict[str, Any] | None = None
+    try:
+        omni_best, omni_newer_minor = find_pypi_wheel(
+            client,
+            "vllm-omni",
+            "-py3-none-any.whl",
+            allow_prerelease=is_prerelease_pep440(cur_omni),
+            target_minor=vllm_minor,
+        )
+        if omni_best:
+            cur_key = parse_pep440(cur_omni)
+            new_key = parse_pep440(omni_best["version"])
+            if cur_key and new_key and new_key > cur_key:
+                record("VLLM_OMNI_VERSION", cur_omni, omni_best["version"], "pypi:vllm-omni")
+                updates["VLLM_OMNI_WHL_URL"] = {
+                    "old": pins["VLLM_OMNI_WHL_URL"],
+                    "new": omni_best["url"],
+                    "source": "pypi:vllm-omni",
+                }
+                updates["VLLM_OMNI_WHL_SHA256"] = {
+                    "old": pins["VLLM_OMNI_WHL_SHA256"],
+                    "new": omni_best["sha256"],
+                    "source": "pypi:vllm-omni",
+                }
+            else:
+                record("VLLM_OMNI_VERSION", cur_omni, cur_omni, "pypi:vllm-omni")
         else:
-            record("VLLM_OMNI_VERSION", cur_omni, cur_omni, "pypi:vllm-omni")
-    else:
-        record("VLLM_OMNI_VERSION", cur_omni, cur_omni, "pypi:vllm-omni", "no matching wheel")
+            record("VLLM_OMNI_VERSION", cur_omni, cur_omni, "pypi:vllm-omni", "no matching wheel")
+    except Exception as exc:  # noqa: BLE001
+        rows.append(
+            {
+                "pin": "VLLM_OMNI_VERSION",
+                "current": cur_omni,
+                "latest": cur_omni,
+                "changed": False,
+                "source": "pypi:vllm-omni",
+                "note": f"check failed: {exc}",
+            }
+        )
 
     # Lucebox commit pin
     lb_repo = pins["LUCEBOX_REPO"]
     lb_cur = pins["LUCEBOX_REF"]
-    lb_head = client.get_json(f"https://api.github.com/repos/{lb_repo}/commits/HEAD")["sha"]
-    note = ""
-    if lb_head != lb_cur and SHA40_RE.match(lb_cur):
-        cmp_data = client.get_json(
-            f"https://api.github.com/repos/{lb_repo}/compare/{lb_cur}...{lb_head}"
+    try:
+        lb_head = client.get_json(f"https://api.github.com/repos/{lb_repo}/commits/HEAD")["sha"]
+        note = ""
+        if lb_head != lb_cur and SHA40_RE.match(lb_cur):
+            try:
+                cmp_data = client.get_json(
+                    f"https://api.github.com/repos/{lb_repo}/compare/{lb_cur}...{lb_head}"
+                )
+                note = f"+{cmp_data.get('ahead_by', '?')} commits"
+            except Exception:  # noqa: BLE001
+                note = "commit count unavailable"
+        record("LUCEBOX_REF", lb_cur, lb_head, f"github:{lb_repo}", note)
+    except Exception as exc:  # noqa: BLE001
+        rows.append(
+            {
+                "pin": "LUCEBOX_REF",
+                "current": lb_cur,
+                "latest": lb_cur,
+                "changed": False,
+                "source": f"github:{lb_repo}",
+                "note": f"check failed: {exc}",
+            }
         )
-        note = f"+{cmp_data.get('ahead_by', '?')} commits"
-    record("LUCEBOX_REF", lb_cur, lb_head, f"github:{lb_repo}", note)
 
     return updates, rows, omni_newer_minor
 
@@ -892,12 +1002,13 @@ def check_tier3(
     rocm_latest, rocm_newer_major = find_latest_rocm_sdk(client, pins["FAMILY"], rocm_cur)
     rocm_sdk_update = rocm_latest != rocm_cur
     if rocm_sdk_update:
+        kind = "GA" if GA_RE.match(rocm_cur) else "nightly"
         findings.append(
             {
                 "component": "ROCm SDK (same major)",
                 "current": rocm_cur,
                 "latest": rocm_latest,
-                "note": f"GA tarball available for {pins['FAMILY']}",
+                "note": f"{kind} tarball available for {pins['FAMILY']}",
             }
         )
     if rocm_newer_major:
@@ -963,7 +1074,7 @@ def check_tier3(
         rels = client.get_json("https://api.github.com/repos/vllm-project/vllm/releases?per_page=10")
         stable = [r for r in rels if not r.get("prerelease") and not r.get("draft")]
         if stable:
-            top_tag = stable[0]["tag_name"]
+            top_tag = max(stable, key=lambda r: parse_pep440(r["tag_name"]) or (0,))["tag_name"]
             cv, tv = parse_pep440(cur_vllm), parse_pep440(top_tag)
             if cv and tv and tv > cv:
                 findings.append(
@@ -1033,7 +1144,7 @@ def check_tier3(
             client,
             "vllm-omni",
             "-py3-none-any.whl",
-            allow_prerelease=True,
+            allow_prerelease=is_prerelease_pep440(pins["VLLM_OMNI_VERSION"]),
             target_minor=vllm_minor,
         )
     if omni_newer_minor:
@@ -1055,7 +1166,7 @@ def check_tier3(
         )
         stable_flm = [r for r in flm_rels if not r.get("prerelease") and not r.get("draft")]
         if stable_flm:
-            top_flm = stable_flm[0]["tag_name"]
+            top_flm = max(stable_flm, key=lambda r: parse_pep440(r["tag_name"]) or (0,))["tag_name"]
             cf, tf = parse_pep440(flm_upstream_cur), parse_pep440(top_flm)
             if cf and tf and tf > cf:
                 findings.append(
@@ -1119,9 +1230,20 @@ def _sync_doc_pin(text: str, pin: str, old: str, new: str) -> str:
         return text
     if pin == "LUCEBOX_REF":
         return text.replace(old, new)
-    if pin in VERSION_ONLY_PINS:
-        # Match standalone version token without clobbering longer EVRs (e.g. hrx0.3.0-8.fc45).
-        pat = re.compile(rf"(?<![0-9.]){re.escape(old)}(?![0-9.\-])")
+    if pin in SHA256_PINS:
+        text = text.replace(old, new)
+        text = text.replace(f"{old[:16]}...", f"{new[:16]}...")
+        return text
+    if pin in EVR_VERSION_PINS:
+        pat = re.compile(rf"(?<![0-9.]){re.escape(old)}(?![0-9.])")
+        return pat.sub(new, text)
+    if pin in PLAIN_VERSION_PINS:
+        # Match standalone X.Y.Z (including -import suffixes) without clobbering EVRs like hrx0.3.0-8.fc45.
+        pat = re.compile(rf"(?<![0-9.v]){re.escape(old)}(?![0-9.]|-[0-9])")
+        return pat.sub(new, text)
+    if pin == "VLLM_OMNI_VERSION":
+        # Avoid touching vLLM refs such as v0.35.0 or "vLLM 0.34.0/0.35.0".
+        pat = re.compile(rf"(?<!v)(?<!vLLM )(?<![0-9./]){re.escape(old)}(?![0-9.]|-[0-9]|[ab]|rc)")
         return pat.sub(new, text)
     return text
 
@@ -1131,13 +1253,18 @@ def apply_tier2(repo_root: Path, plan: dict[str, Any]) -> list[str]:
     if not tier2:
         return []
 
-    # Validate every update before writing any file.
+    # Validate every update (old and new) before writing any file.
     for pin, entry in tier2.items():
         if pin not in PIN_FILE_OF or pin not in PIN_VALIDATORS:
             raise ValueError(f"disallowed Tier 2 pin: {pin!r}")
+        old_val = entry.get("old", "")
         new_val = entry["new"]
         if not PIN_VALIDATORS[pin].match(new_val):
             raise ValueError(f"invalid value for {pin}: {new_val!r}")
+        if pin in {"FEDORA_BUILD_BASE", "FEDORA_RUNTIME_BASE"} and "@sha256:" not in old_val:
+            raise ValueError(f"invalid old value for {pin}: {old_val!r}")
+        if pin in SHA256_PINS and not re.fullmatch(r"[0-9a-f]{64}", old_val):
+            raise ValueError(f"invalid old value for {pin}: {old_val!r}")
 
     modified: list[str] = []
     by_file: dict[str, list[tuple[str, str]]] = {}

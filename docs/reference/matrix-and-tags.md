@@ -161,7 +161,7 @@ flowchart TD
 
 ### What It Defines
 
-- `FEDORA_VERSION` (default `45`) in `versions/common.mk`, passed to every build including the venv-build stages.
+- `FEDORA_VERSION` (default `45`) in `versions/common.mk`, used by `scripts/portable-tarball.sh`. Base, Vulkan, NPU, Loom, and `vllm` builds use the digest-pinned `FEDORA_BUILD_BASE` and `FEDORA_RUNTIME_BASE`.
 - Go-forward pins in `versions/amd.mk`: `GO_FORWARD_VER`, `GO_FORWARD_PY`, `GO_FORWARD_TORCH_ROCM`, the torch/torchvision/torchaudio versions (`GO_FORWARD_TORCH*`), `GO_FORWARD_INDEX`, `GO_FORWARD_FRAMEWORKS`, and the vLLM source and wheel pins (`GO_FORWARD_VLLM_REF`, `GO_FORWARD_VLLM_PATCH`, `GO_FORWARD_VLLM_WHL`, which is empty unless a built wheel is pinned, and `GO_FORWARD_AITER_WHL`).
 - `FLASH_ATTN_WHL`, the single flash-attn pin for both lines.
 - Stable pins: `STABLE_VER`, `STABLE_PY`, the torch/torchvision/torchaudio versions (`STABLE_TORCH*`), and the per-family index base (`STABLE_INDEX_BASE`).
