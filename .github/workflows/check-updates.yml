@@ -47,10 +47,29 @@ jobs:
       dispatch_rocm: ${{ steps.rocm_dedupe.outputs.dispatch || 'false' }}
       rocm_sdk_latest: ${{ steps.run_check.outputs.rocm_sdk_latest }}
     steps:
+      - name: Mint GitHub App token
+        id: app-token
+        if: vars.ROUNDHOUSE_ACTION_BOT_CLIENT_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          # actionlint v1.7.12 predates client-id; v3 maps app-id to the same field.
+          app-id: ${{ vars.ROUNDHOUSE_ACTION_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.ROUNDHOUSE_ACTION_BOT_APP_PRIVATE_KEY }}
+
       - name: Checkout Repository
         uses: actions/checkout@v7
         with:
-          token: ${{ secrets.BACKSHOP_PR_TOKEN || secrets.GITHUB_TOKEN }}
+          token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+
+      - name: Get GitHub App User ID
+        id: get-user-id
+        if: steps.app-token.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          echo "user_id=$user_id" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -104,11 +123,18 @@ jobs:
       - name: Open or Update Tier 2 Pin Bump PR
         if: steps.resolve.outputs.dry_run != 'true' && steps.run_check.outputs.tier2_has_updates == 'true'
         env:
-          GH_TOKEN: ${{ secrets.BACKSHOP_PR_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          APP_USER_ID: ${{ steps.get-user-id.outputs.user_id }}
         run: |
           branch="chore/automated-pin-updates"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$APP_SLUG" ] && [ -n "$APP_USER_ID" ]; then
+            git config user.name "${APP_SLUG}[bot]"
+            git config user.email "${APP_USER_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          fi
           git checkout -B "$branch"
           python3 .github/scripts/check_updates.py --mode apply-tier2 --plan updates.json
           if git diff --quiet; then
