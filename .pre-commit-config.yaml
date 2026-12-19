@@ -69,6 +69,18 @@ repos:
         language: system
         pass_filenames: false
         files: ^(Makefile|mk/|versions/|bases/|engines/|recipes/|scripts/|tests/)
+      - id: check-updates-tests
+        name: check_updates unit tests
+        entry: python3 -m unittest tests/test_check_updates.py
+        language: system
+        pass_filenames: false
+        files: ^(\.github/scripts/check_updates\.py|tests/test_check_updates\.py|versions/|engines/lucebox/lucebox\.mk)$
+      - id: diffusers-serve-tests
+        name: rh-diffusers-serve unit tests
+        entry: python3 -m unittest engines/diffusers/tests/test_diffusers_serve.py
+        language: system
+        pass_filenames: false
+        files: ^engines/diffusers/
       - id: okf-validate
         name: OKF v0.2 bundle (okfcli/okf)
         entry: okf validate docs/

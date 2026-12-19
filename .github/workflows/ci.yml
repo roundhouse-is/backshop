@@ -22,10 +22,12 @@ jobs:
       - name: Install okf CLI
         run: go install github.com/okfcli/okf/cmd/okf@latest
 
-      - name: Run Make Matrix & OKF Validation
+      - name: Run Make Matrix, Unit Tests & OKF Validation
         run: |
           export PATH="$HOME/go/bin:$PATH"
           tests/make-matrix.sh
+          python3 -m unittest tests/test_check_updates.py
+          python3 -m unittest engines/diffusers/tests/test_diffusers_serve.py
           okf validate docs/
 
   test-action:

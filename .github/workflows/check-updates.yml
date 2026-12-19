@@ -1,0 +1,179 @@
+name: Check Upstream Updates
+
+on:
+  schedule:
+    # Daily Tier 2 (pin PRs) and Tier 3 (coupled stack issue + ROCm SDK check)
+    - cron: '0 6 * * *'
+    # Weekly Monday Tier 1 floating master rebuild check
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: 'Update tier to check (all, 1, 2, or 3)'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - '1'
+          - '2'
+          - '3'
+      dry_run:
+        description: 'Report updates only without opening PRs/issues or triggering builds'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      dry_run: ${{ steps.resolve.outputs.dry_run }}
+      tier1_engines: ${{ steps.run_check.outputs.tier1_engines }}
+      tier2_has_updates: ${{ steps.run_check.outputs.tier2_has_updates }}
+      tier3_has_updates: ${{ steps.run_check.outputs.tier3_has_updates }}
+      dispatch_rocm: ${{ steps.rocm_dedupe.outputs.dispatch || 'false' }}
+      rocm_sdk_latest: ${{ steps.run_check.outputs.rocm_sdk_latest }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.BACKSHOP_PR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Resolve Tier & Mode
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_TIER: ${{ inputs.tier }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            if [ "$SCHEDULE" = "0 7 * * 1" ]; then
+              tier="1"
+            else
+              tier="2,3"
+            fi
+            dry_run="false"
+          else
+            tier="${INPUT_TIER:-all}"
+            dry_run="${INPUT_DRY_RUN:-false}"
+          fi
+          owner=$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+          {
+            echo "tier=$tier"
+            echo "dry_run=$dry_run"
+            echo "owner=$owner"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run Update Check
+        id: run_check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TIER: ${{ steps.resolve.outputs.tier }}
+          OWNER: ${{ steps.resolve.outputs.owner }}
+        run: |
+          python3 .github/scripts/check_updates.py \
+            --mode check \
+            --tier "$TIER" \
+            --owner "$OWNER" \
+            --json-out updates.json \
+            --summary-out summary.md \
+            --pr-body-out pr.md \
+            --issue-body-out issue.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or Update Tier 2 Pin Bump PR
+        if: steps.resolve.outputs.dry_run != 'true' && steps.run_check.outputs.tier2_has_updates == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.BACKSHOP_PR_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          branch="chore/automated-pin-updates"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          python3 .github/scripts/check_updates.py --mode apply-tier2 --plan updates.json
+          if git diff --quiet; then
+            echo "No file changes produced by apply-tier2."
+            exit 0
+          fi
+          tests/make-matrix.sh
+          git add versions/common.mk versions/amd.mk engines/lucebox/lucebox.mk docs/reference/matrix-and-tags.md docs/reference/environment-variables.md
+          git commit -m "chore(versions): bump pinned dependencies"
+          git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
+          git push --force-with-lease origin "HEAD:refs/heads/$branch"
+          existing=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "chore(versions): bump pinned dependencies" --body-file pr.md
+          else
+            gh pr create --base main --head "$branch" --title "chore(versions): bump pinned dependencies" --body-file pr.md
+          fi
+
+      - name: Create or Update Tier 3 Tracking Issue
+        if: steps.resolve.outputs.dry_run != 'true' && steps.run_check.outputs.tier3_has_updates == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="[updates] Coupled ROCm / Torch / vLLM stack updates"
+          existing=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
+            | python3 -c 'import json,sys; t=sys.argv[1]; items=json.load(sys.stdin); print(next((str(i["number"]) for i in items if i["title"]==t), ""))' "$title")
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --body-file issue.md
+          else
+            gh issue create --title "$title" --body-file issue.md
+          fi
+
+      - name: Dedupe ROCm SDK Release
+        id: rocm_dedupe
+        if: steps.resolve.outputs.dry_run != 'true' && steps.run_check.outputs.rocm_sdk_update == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.run_check.outputs.rocm_sdk_latest }}
+        run: |
+          if gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -q -- "-rocm${LATEST}-"; then
+            echo "release for ROCm ${LATEST} already exists"
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "dispatch=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-tier1:
+    needs: check
+    if: needs.check.outputs.dry_run != 'true' && needs.check.outputs.tier1_engines != ''
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/build-and-release.yml
+    with:
+      engine: ${{ needs.check.outputs.tier1_engines }}
+      source_ref: master
+      publish_release: true
+      publish_images: true
+    secrets: inherit
+
+  build-rocm-sdk:
+    needs: check
+    if: needs.check.outputs.dispatch_rocm == 'true'
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/build-and-release.yml
+    with:
+      engine: 'llamacpp sdcpp lucebox'
+      rocm_version: ${{ needs.check.outputs.rocm_sdk_latest }}
+      source_ref: master
+      publish_release: true
+      publish_images: true
+    secrets: inherit
