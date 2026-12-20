@@ -49,12 +49,12 @@ jobs:
     steps:
       - name: Mint GitHub App token
         id: app-token
-        if: vars.ROUNDHOUSE_ACTION_BOT_CLIENT_ID != ''
+        if: vars.ROUNDHOUSE_BOT_CLIENT_ID != ''
         uses: actions/create-github-app-token@v3
         with:
           # actionlint v1.7.12 predates client-id; v3 maps app-id to the same field.
-          app-id: ${{ vars.ROUNDHOUSE_ACTION_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.ROUNDHOUSE_ACTION_BOT_APP_PRIVATE_KEY }}
+          app-id: ${{ vars.ROUNDHOUSE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.ROUNDHOUSE_BOT_APP_PRIVATE_KEY }}
 
       - name: Checkout Repository
         uses: actions/checkout@v7
