@@ -1,5 +1,5 @@
 name: Setup Podman & Runner Storage
-description: Free runner disk space, point rootless Podman storage at /mnt, install Podman, and optionally log in to GHCR.
+description: Free runner disk space, point rootless Podman storage at /mnt, and optionally log in to GHCR.
 
 inputs:
   ghcr-login:
@@ -23,12 +23,6 @@ runs:
         mkdir -p ~/.config/containers
         printf '[storage]\ndriver = "overlay"\ngraphroot = "/mnt/containers/storage"\n' > ~/.config/containers/storage.conf
         df -h / /mnt
-
-    - name: Install Podman
-      shell: bash
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y podman
 
     - name: Log in to GHCR
       if: inputs.ghcr-login == 'true'
