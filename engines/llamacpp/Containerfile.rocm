@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # ---------------------------------------------------------------------------
 # llama.cpp (HIP) on AMD TheRock portable SDK base.
-# Targets: build / serve / bench. Build through `make llamacpp`.
+# Targets: build / serve / bench / video. Build through `make llamacpp`.
 # Design rationale: AGENTS.md §1, §2.
 # ---------------------------------------------------------------------------
 
@@ -87,3 +87,20 @@ FROM serve AS bench
 COPY --from=build /src/llama.cpp/build/bin/ /usr/local/bin/
 LABEL org.opencontainers.image.title="llamacpp-bench" \
       org.opencontainers.image.description="llama.cpp (HIP, ROCm SDK): bench (serve + llama-bench, llama-batched-bench)"
+
+FROM serve AS video
+RUN --mount=type=cache,target=/var/cache/dnf,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        ffmpeg-free \
+    && microdnf clean all \
+    && rm -rf /usr/share/locale/* /usr/share/doc /usr/share/man /usr/share/info
+RUN --network=none ffmpeg -hide_banner -version \
+    && ffprobe -hide_banner -version \
+    && ffmpeg -hide_banner -v error -f lavfi -i color=c=black:s=64x64:d=0.5:r=4 -f null - \
+    && out="$(ldd /usr/local/bin/llama-server)" \
+    && ! printf '%s\n' "$out" | grep -q 'not found'
+LABEL org.opencontainers.image.title="llamacpp-video" \
+      org.opencontainers.image.description="llama.cpp (HIP, ROCm SDK): video (serve + ffmpeg-free)" \
+      io.backshop.engine="llamacpp" \
+      io.backshop.backend="rocm" \
+      io.backshop.variant="video"

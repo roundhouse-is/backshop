@@ -9,10 +9,10 @@ Operational contract and build invariants live in [`AGENTS.md`](AGENTS.md). Arch
 | Image | Stack | Build target | Variants |
 |---|---|---|---|
 | `rocm-build` / `rocm-runtime` | AMD ROCm SDK bases (`gfx1100;gfx1150;gfx1151;gfx1201`) | `make bases` | `ENABLE_CDNA=1`, `ROCM_VERSION=...` |
-| `llamacpp` | AMD ROCm (HIP) or Vulkan (Mesa RADV) | `make llamacpp` | `BACKEND=rocm\|vulkan`, `VARIANT=serve\|bench` |
+| `llamacpp` | AMD ROCm (HIP) or Vulkan (Mesa RADV) | `make llamacpp` | `BACKEND=rocm\|vulkan`, `VARIANT=serve\|bench\|video` |
 | `sdcpp` | `stable-diffusion.cpp` on ROCm (HIP) or Vulkan (Mesa RADV) | `make sdcpp` | `BACKEND=rocm\|vulkan`, `SDCPP_REF=...` |
 | `pytorch` | De-vendored ROCm PyTorch base | `make pytorch` | Go-forward (`3.14`) or stable (`3.13`) |
-| `vllm` | vLLM on `pytorch` / ROCm | `make vllm` | `VLLM_SOURCE=auto\|prebuilt\|source` |
+| `vllm` | vLLM on `pytorch` / ROCm | `make vllm` | `VARIANT=serve\|video` (`make vllm/video`), `VLLM_SOURCE=auto\|prebuilt\|source` |
 | `vllm-omni` | vLLM-Omni multimodal server on `vllm` (`VLLM_ROCM_USE_AITER=0`) | `make vllm-omni` | `VLLM_OMNI_VERSION=...` |
 | `infinity` | Infinity embeddings on `pytorch` | `make infinity` | `INFINITY_VERSION=...` |
 | `diffusers` | Diffusers server (`rh-diffusers-serve`) on `pytorch` | `make diffusers` | `VARIANT=serve\|video` (`make diffusers/video`) |

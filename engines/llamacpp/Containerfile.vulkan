@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # ---------------------------------------------------------------------------
 # llama.cpp (Vulkan, Mesa RADV) on Fedora. No ROCm.
-# Targets: build / mesa / serve / bench. Build through `make llamacpp BACKEND=vulkan`,
+# Targets: build / mesa / serve / bench / video. Build through `make llamacpp BACKEND=vulkan`,
 # which passes the digest-pinned bases and the Mesa pin from versions/common.mk.
 # Design rationale: AGENTS.md §6; docs/adr/0006-vulkan-backend-and-amd-enablement-scope.md.
 # ---------------------------------------------------------------------------
@@ -141,3 +141,19 @@ FROM serve AS bench
 COPY --from=build /src/llama.cpp/build/bin/ /usr/local/bin/
 LABEL org.opencontainers.image.title="llamacpp-bench" \
       org.opencontainers.image.description="llama.cpp (Vulkan, Mesa RADV): bench (serve + llama-bench, llama-batched-bench)"
+
+FROM serve AS video
+RUN --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        ffmpeg-free \
+    && microdnf clean all \
+    && rm -rf /usr/share/locale/* /usr/share/doc /usr/share/man /usr/share/info
+RUN --network=none ffmpeg -hide_banner -version \
+    && ffprobe -hide_banner -version \
+    && ffmpeg -hide_banner -v error -f lavfi -i color=c=black:s=64x64:d=0.5:r=4 -f null - \
+    && ! ldd /usr/local/bin/llama-server | grep 'not found'
+LABEL org.opencontainers.image.title="llamacpp-video" \
+      org.opencontainers.image.description="llama.cpp (Vulkan, Mesa RADV): video (serve + ffmpeg-free)" \
+      io.backshop.engine="llamacpp" \
+      io.backshop.backend="vulkan" \
+      io.backshop.variant="video"

@@ -438,6 +438,7 @@ jobs:
             llamacpp-vulkan)
               make llamacpp BACKEND=vulkan REF="$SOURCE_REF" SBOM=1
               make llamacpp BACKEND=vulkan REF="$SOURCE_REF" VARIANT=bench SBOM=1
+              make llamacpp BACKEND=vulkan REF="$SOURCE_REF" VARIANT=video SBOM=1
               ;;
             sdcpp-vulkan) make sdcpp BACKEND=vulkan SBOM=1 ;;
             flm)          make flm SBOM=1 ;;
@@ -523,6 +524,7 @@ jobs:
             llamacpp)
               make llamacpp REF="$SOURCE_REF" SBOM=1
               make llamacpp REF="$SOURCE_REF" VARIANT=bench SBOM=1
+              make llamacpp REF="$SOURCE_REF" VARIANT=video SBOM=1
               make portable-tarball REF="$SOURCE_REF" VARIANT=bench
               ;;
             sdcpp)   make sdcpp SBOM=1 ;;
@@ -540,6 +542,7 @@ jobs:
               ;;
             vllm)
               make vllm SBOM=1
+              make vllm/video SBOM=1
               if [ "$BUILD_VLLM_OMNI" = "true" ]; then
                 make vllm-omni SBOM=1
               fi

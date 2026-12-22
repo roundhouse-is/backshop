@@ -31,7 +31,7 @@ unset ROCM_VERSION GPU_TARGETS FAMILY ENABLE_CDNA LUCEBOX_GPU_TARGETS REF VARIAN
   LOOM_VERSION LOOM_WHL_URL LOOM_WHL_SHA256 LOOM_VARIANT LOOM_IMG LOOM_DEVICE \
   SDCPP_REPO SDCPP_REF SD_EXTRA_CMAKE_ARGS SDCPP_IMG \
   INFINITY_VERSION INFINITY_WHL_URL INFINITY_WHL_SHA256 INFINITY_TRANSFORMERS INFINITY_BASE_IMG INFINITY_IMG \
-  RECIPES_DIR RECIPE \
+  RECIPES_DIR RECIPE VLLM_VARIANT \
   IMAGE_REGISTRY TRITON_CACHE EXTRA_ARGS PODMAN_RUN_ARGS PODMAN_BUILD_ARGS VLLM_WHL
 
 # podman stub: records its arguments; PODMAN_FAIL makes matching calls fail;
@@ -206,6 +206,18 @@ log_has "bench adds the benchmark tools" "LLAMA_EXTRA_TARGETS=llama-bench llama-
 run_target llamacpp 0 GPU_TARGETS=gfx1201 REF=deadbeef VARIANT=bench LLAMA_BUILD_EXAMPLES=ON
 log_has "every tool and example on request" "LLAMA_BUILD_EXAMPLES=ON"
 log_has "bench image tag" "llamacpp:rocm10.2.0-gfx1201-deadbeef-bench"
+expect_var IMG localhost/llamacpp:rocm10.2.0-gfx1201-deadbeef-video GPU_TARGETS=gfx1201 REF=deadbeef VARIANT=video
+run_target llamacpp 0 GPU_TARGETS=gfx1201 REF=deadbeef VARIANT=video
+log_has "rocm video targets video stage" "--target video"
+log_has "rocm video image tag" "--tag localhost/llamacpp:rocm10.2.0-gfx1201-deadbeef-video"
+log_has "rocm video builds no bench tools" "LLAMA_EXTRA_TARGETS= "
+log_has "rocm video builds no examples" "LLAMA_BUILD_EXAMPLES=OFF"
+run_target llamacpp/video 0 GPU_TARGETS=gfx1201 REF=deadbeef
+log_has "llamacpp/video targets video stage" "--target video --tag localhost/llamacpp:rocm10.2.0-gfx1201-deadbeef-video"
+run_target llamacpp-video 0 GPU_TARGETS=gfx1201 REF=deadbeef
+log_has "llamacpp-video aliases llamacpp/video" "--target video --tag localhost/llamacpp:rocm10.2.0-gfx1201-deadbeef-video"
+run_target llamacpp 2 GPU_TARGETS=gfx1201 REF=deadbeef VARIANT=bad
+out_has "rocm llamacpp refuses an unknown variant" "VARIANT must be serve, bench or video"
 
 echo "== llama.cpp on Vulkan (Mesa RADV) =="
 expect_var IMG "localhost/llamacpp:vulkan-mesa${PIN_MESA}-master" BACKEND=vulkan
@@ -233,6 +245,13 @@ log_has "an annotated tag is peeled to its commit" "LLAMACPP_COMMIT=$sha"
 GIT_OUT="$(printf '%s\trefs/tags/b11515' "$sha")" run_target llamacpp/bench 0 BACKEND=vulkan REF=b11515
 log_has "vulkan bench adds the benchmark tools" "LLAMA_EXTRA_TARGETS=llama-bench llama-batched-bench"
 log_has "vulkan bench tag" "--tag localhost/llamacpp:vulkan-mesa${PIN_MESA}-b11515-bench"
+expect_var IMG "localhost/llamacpp:vulkan-mesa${PIN_MESA}-b11515-video" BACKEND=vulkan REF=b11515 VARIANT=video
+GIT_OUT="$(printf '%s\trefs/tags/b11515' "$sha")" run_target llamacpp/video 0 BACKEND=vulkan REF=b11515
+log_has "vulkan video targets video stage" "--target video"
+log_has "vulkan video tag" "--tag localhost/llamacpp:vulkan-mesa${PIN_MESA}-b11515-video"
+log_has "vulkan video uses Containerfile.vulkan" "--file engines/llamacpp/Containerfile.vulkan"
+run_target llamacpp 2 BACKEND=vulkan REF=$sha VARIANT=bad
+out_has "vulkan llamacpp refuses an unknown variant" "VARIANT must be serve, bench or video"
 run_target llamacpp 2 BACKEND=cuda REF=master
 out_has "an unknown backend is refused" "BACKEND must be one of"
 run_target portable-tarball 2 BACKEND=vulkan
@@ -467,6 +486,15 @@ log_has "stable torch uses the family index" "TORCH_INDEX=https://repo.amd.com/r
 if grep -q -- "TORCH_DEVICE_EXTRAS" "$PODMAN_LOG"; then fail "stable torch has no device extras"; else pass "stable torch has no device extras"; fi
 run_target vllm 0 GPU_TARGETS=gfx1150
 log_has "a single target gets its device extra" "TORCH_DEVICE_EXTRAS=device-gfx1150"
+expect_var VLLM_IMG localhost/vllm:rocm10.2.0-gfx1201-video GPU_TARGETS=gfx1201 VARIANT=video
+run_target vllm/video 0 GPU_TARGETS=gfx1201
+log_has "vllm/video targets vllm-video stage" "--target vllm-video --tag localhost/vllm:rocm10.2.0-gfx1201-video"
+run_target vllm-video 0 GPU_TARGETS=gfx1201
+log_has "vllm-video aliases vllm/video" "--target vllm-video --tag localhost/vllm:rocm10.2.0-gfx1201-video"
+run_target vllm 2 VARIANT=bench
+out_has "vllm refuses an unknown variant" "VLLM_VARIANT must be serve or video"
+run_target vllm 2 WITH_VLLM=0 VARIANT=video
+out_has "pytorch refuses video variant" "WITH_VLLM=0 (pytorch) has no video variant"
 run_target pytorch 0 GPU_TARGETS=gfx1150
 log_has "pytorch target builds torch-only image" "WITH_VLLM=0.*VENV=/opt/pytorch-venv.*--target pytorch --tag localhost/pytorch:rocm.*-gfx1150"
 run_target llamacpp/vulkan 0 REF=3d65c90d04d337e88f2b1f7f0061f40a5324e662

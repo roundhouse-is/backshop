@@ -44,7 +44,10 @@ VLLM_WHEEL_REF := $(or $(VLLM_REF),$(VLLM_FALLBACK_REF))
 VLLM_WHEEL_PATCH := $(if $(VLLM_REF),,$(VLLM_DEFAULT_PATCH))
 VLLM_WHEEL_IMG ?= $(IMAGE_REGISTRY)/vllm-wheel:$(subst /,-,$(VLLM_WHEEL_REF))$(if $(VLLM_WHEEL_PATCH),-patched,)
 VLLM_FALLBACK  := --build-arg VLLM_SRC_REPO=vllm-project/vllm --build-arg 'VLLM_SRC_REF=$(VLLM_FALLBACK_REF)' --build-arg 'VLLM_SRC_PATCH=$(VLLM_DEFAULT_PATCH)' --build-arg VLLM_WHEEL_STAGE=wheel-src --build-arg "CACHEBUST=$(VLLM_FALLBACK_REF)"
-VLLM_IMG       ?= $(IMAGE_REGISTRY)/$(if $(filter 0,$(WITH_VLLM)),pytorch,vllm):$(ROCM_TAG)$(VLLM_REF_TAG)
+VLLM_VARIANT     ?= $(VARIANT)
+VLLM_VARIANT_TAG := $(if $(filter video,$(VLLM_VARIANT)),-video,)
+VLLM_TARGET      := $(if $(filter 0,$(WITH_VLLM)),pytorch,$(if $(filter video,$(VLLM_VARIANT)),vllm-video,vllm))
+VLLM_IMG       ?= $(IMAGE_REGISTRY)/$(if $(filter 0,$(WITH_VLLM)),pytorch,vllm):$(ROCM_TAG)$(VLLM_REF_TAG)$(if $(filter 0,$(WITH_VLLM)),,$(VLLM_VARIANT_TAG))
 # --- torch stack build args for vLLM -------------------------------------------
 # torch-stack.sh (in this directory) resolves triton and the device wheels from these pins.
 # Go-forward: one multi-arch index, a device extra per GPU target. Stable: the
@@ -85,11 +88,13 @@ $(rocm_bases_preflight)
 endef
 CLEAN_REPOS += vllm pytorch vllm-wheel
 
-.PHONY: vllm pytorch vllm-wheel vllm-candidates vllm/candidates vllm/run vllm-run
+.PHONY: vllm vllm/video vllm-video pytorch vllm-wheel vllm-candidates vllm/candidates vllm/run vllm-run
 
 ##@ vLLM
 
-vllm: ## Build vLLM on ROCm SDK base: [VLLM_SOURCE=auto|prebuilt|source] [VLLM_WHL=<url>] [VLLM_REPO=... VLLM_REF=<ref>] [GPU_TARGETS=...] [WITH_VLLM=0|1 SBOM=1]
+vllm: ## Build vLLM on ROCm SDK base: [VARIANT=serve|video VLLM_SOURCE=auto|prebuilt|source] [VLLM_WHL=<url>] [VLLM_REPO=... VLLM_REF=<ref>] [GPU_TARGETS=...] [WITH_VLLM=0|1 SBOM=1]
+	@case '$(VLLM_VARIANT)' in serve|video) ;; *) printf 'VLLM_VARIANT must be serve or video (got %s)\n' '$(VLLM_VARIANT)' >&2; exit 2 ;; esac
+	@if [ '$(WITH_VLLM)' = 0 ] && [ '$(VLLM_VARIANT)' = video ]; then printf 'WITH_VLLM=0 (pytorch) has no video variant\n' >&2; exit 2; fi
 	$(torch_preflight)
 	 build() { $(PODMAN) build \
 	   --build-arg 'FEDORA_RUNTIME_BASE=$(FEDORA_RUNTIME_BASE)' \
@@ -119,12 +124,16 @@ vllm: ## Build vLLM on ROCm SDK base: [VLLM_SOURCE=auto|prebuilt|source] [VLLM_W
 	   else echo ">> prebuilt vLLM rejected (see vllm-check above); compiling $(VLLM_FALLBACK_REF)"; mode=source; fi; \
 	 fi; \
 	 case "$$mode" in \
-	   prebuilt) build --target $(if $(filter 0,$(WITH_VLLM)),pytorch,vllm) --tag '$(VLLM_IMG)' "$${prebuilt[@]}" ;; \
-	   source)   build --target $(if $(filter 0,$(WITH_VLLM)),pytorch,vllm) --tag '$(VLLM_IMG)' "$${fallback[@]}" ;; \
+	   prebuilt) build --target $(VLLM_TARGET) --tag '$(VLLM_IMG)' "$${prebuilt[@]}" ;; \
+	   source)   build --target $(VLLM_TARGET) --tag '$(VLLM_IMG)' "$${fallback[@]}" ;; \
 	   *) echo "VLLM_SOURCE must be auto, prebuilt or source"; exit 2 ;; \
 	 esac && echo "vllm: $$mode build"
-	@echo "built: $(VLLM_IMG)  (repo=$(VLLM_REPO), ref=$(VLLM_REF), WITH_VLLM=$(WITH_VLLM), targets=$(GPU_TARGETS), rocm=$(ROCM_VERSION))"
+	@echo "built: $(VLLM_IMG)  (repo=$(VLLM_REPO), ref=$(VLLM_REF), WITH_VLLM=$(WITH_VLLM), variant=$(VLLM_VARIANT), targets=$(GPU_TARGETS), rocm=$(ROCM_VERSION))"
 	$(call maybe_sbom,$(VLLM_IMG))
+
+vllm/video: ## Build vLLM video variant (vllm + ffmpeg-free + Python video decoders): [VLLM_SOURCE=auto|prebuilt|source GPU_TARGETS=... SBOM=1]
+	@$(MAKE) --no-print-directory vllm VARIANT=video GPU_TARGETS='$(GPU_TARGETS)' SBOM='$(SBOM)'
+vllm-video: vllm/video
 
 pytorch: ## Build de-vendored PyTorch base image on ROCm SDK base (alias for vllm WITH_VLLM=0)
 	@$(MAKE) --no-print-directory vllm WITH_VLLM=0

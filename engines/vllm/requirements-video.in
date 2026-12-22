@@ -1,0 +1,5 @@
+# Video extension dependencies layered onto engines/vllm `vllm` stage.
+# Provides Python video decoding backends (PyAV + headless OpenCV) for VLM
+# video inputs alongside OS ffmpeg-free.
+av>=14.0.0
+opencv-python-headless>=4.11.0

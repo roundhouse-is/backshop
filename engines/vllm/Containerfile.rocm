@@ -318,3 +318,51 @@ ENTRYPOINT ["vllm", "serve"]
 CMD ["--help"]
 LABEL org.opencontainers.image.title="vllm" \
       org.opencontainers.image.description="vllm on the shared ROCm SDK base (de-vendored torch stack)"
+
+FROM vllm AS vllm-video
+ARG GPU_TARGETS
+
+RUN --mount=type=cache,target=/var/cache/dnf,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        ffmpeg-free \
+    && microdnf clean all \
+    && rm -rf /usr/share/locale/* /usr/share/doc /usr/share/man /usr/share/info
+
+COPY requirements-video.in /tmp/vllm-video/requirements-video.in
+
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    set -eu; \
+    "$(readlink -f "${VIRTUAL_ENV}/bin/python")" -m venv /tmp/uvenv; \
+    /tmp/uvenv/bin/pip install --quiet --disable-pip-version-check uv; \
+    uv() { /tmp/uvenv/bin/uv "$@"; }; \
+    torch_public="$(python -I -c 'import importlib.metadata as m; print(m.version("torch").split("+")[0])')"; \
+    vllm_public="$(python -I -c 'import importlib.metadata as m; print(m.version("vllm").split("+")[0])')"; \
+    { echo "torch==${torch_public}"; echo "vllm==${vllm_public}"; } > /tmp/vllm-video/override.txt; \
+    uv pip compile --python "${VIRTUAL_ENV}/bin/python" --no-header --no-annotate \
+        --override /tmp/vllm-video/override.txt /tmp/vllm-video/requirements-video.in \
+      | grep -viE '^(torch|torchvision|torchaudio|triton|pytorch-triton-rocm|vllm|flash-attn|amd-aiter|nvidia-|cuda-|rocm)' \
+      > /tmp/vllm-video/requirements-video.lock; \
+    uv pip install --python "${VIRTUAL_ENV}/bin/python" --no-deps -r /tmp/vllm-video/requirements-video.lock; \
+    uv pip freeze --python "${VIRTUAL_ENV}/bin/python" > "${VIRTUAL_ENV}/SBOM-pip.txt"; \
+    grep -iE '^torch[ @=].*rocm' "${VIRTUAL_ENV}/SBOM-pip.txt" \
+      || { echo "FATAL: torch is not a +rocm build after the vLLM video install" >&2; exit 1; }; \
+    grep -iE '^vllm[ @=]' "${VIRTUAL_ENV}/SBOM-pip.txt" \
+      || { echo "FATAL: vllm missing after the vLLM video install" >&2; exit 1; }; \
+    ! grep -iE '^(nvidia-|cuda-)' "${VIRTUAL_ENV}/SBOM-pip.txt" \
+      || { echo "FATAL: CUDA/NVIDIA package leaked into vLLM video image" >&2; exit 1; }; \
+    rm -rf /tmp/vllm-video /tmp/uvenv
+
+RUN --network=none ffmpeg -hide_banner -version \
+    && ffprobe -hide_banner -version \
+    && ffmpeg -hide_banner -v error -f lavfi -i color=c=black:s=64x64:d=0.5:r=4 -f null - \
+    && python -I -c \
+    "import av, cv2, torch, vllm; \
+     assert torch.version.hip, 'not a ROCm torch'; \
+     print('vllm-video ok', vllm.__version__, 'av', av.__version__, 'cv2', cv2.__version__)"
+
+LABEL org.opencontainers.image.title="vllm-video" \
+      org.opencontainers.image.description="vllm on the shared ROCm SDK base (video extension: ffmpeg-free + Python video decoders)" \
+      io.backshop.engine="vllm" \
+      io.backshop.backend="rocm" \
+      io.backshop.gfx="${GPU_TARGETS}" \
+      io.backshop.variant="video"

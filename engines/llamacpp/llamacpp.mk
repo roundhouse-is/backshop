@@ -4,9 +4,9 @@
 # Build context: this directory, so `podman build --file engines/llamacpp/Containerfile.rocm
 # engines/llamacpp` works without Make.
 
-# --- serve / bench variant ---------------------------------------------------
+# --- serve / bench / video variant -------------------------------------------
 VARIANT        ?= serve
-VARIANT_TAG    := $(if $(filter bench,$(VARIANT)),-bench,)
+VARIANT_TAG    := $(if $(filter bench,$(VARIANT)),-bench,$(if $(filter video,$(VARIANT)),-video,))
 # --- llama.cpp configuration -------------------------------------------------
 LLAMACPP_REPO  ?= ggml-org/llama.cpp
 REF            ?= master
@@ -28,14 +28,15 @@ DIST_DIR          ?= $(CURDIR)/dist
 LEAK_CHECK_IMG    ?= $(RUNTIME_IMAGE)
 ##@ llama.cpp
 
-llamacpp: _llamacpp-$(BACKEND) ## Build llama.cpp: REF=<ref> [BACKEND=rocm|vulkan GPU_TARGETS=... VARIANT=serve|bench SBOM=1]
+llamacpp: _llamacpp-$(BACKEND) ## Build llama.cpp: REF=<ref> [BACKEND=rocm|vulkan GPU_TARGETS=... VARIANT=serve|bench|video SBOM=1]
 
-llamacpp/vulkan: ## Build llama.cpp on Vulkan (Mesa RADV): REF=<ref> [VARIANT=serve|bench SBOM=1]
+llamacpp/vulkan: ## Build llama.cpp on Vulkan (Mesa RADV): REF=<ref> [VARIANT=serve|bench|video SBOM=1]
 	@$(MAKE) --no-print-directory llamacpp BACKEND=vulkan
 
 llamacpp-vulkan: llamacpp/vulkan
 
 _llamacpp-rocm:
+	@case '$(VARIANT)' in serve|bench|video) ;; *) printf 'VARIANT must be serve, bench or video (got %s)\n' '$(VARIANT)' >&2; exit 2 ;; esac
 	@case '$(REF)' in -*) printf '%s\n' 'REF must not start with "-"' >&2; exit 2 ;; esac
 	$(rocm_bases_preflight)
 	cb=$(call cachebust,$(LLAMACPP_REPO),$(REF)); \
@@ -69,8 +70,9 @@ ALLOW_UNRESOLVED ?= 0
 
 CLEAN_REPOS += llamacpp
 
-.PHONY: llamacpp _llamacpp-rocm _llamacpp-vulkan llamacpp/vulkan llamacpp-vulkan llamacpp/bench llamacpp-bench llamacpp/run portable-tarball portable/tarball
+.PHONY: llamacpp _llamacpp-rocm _llamacpp-vulkan llamacpp/vulkan llamacpp-vulkan llamacpp/bench llamacpp-bench llamacpp/video llamacpp-video llamacpp/run portable-tarball portable/tarball
 _llamacpp-vulkan:
+	@case '$(VARIANT)' in serve|bench|video) ;; *) printf 'VARIANT must be serve, bench or video (got %s)\n' '$(VARIANT)' >&2; exit 2 ;; esac
 	@case '$(REF)' in -*) printf '%s\n' 'REF must not start with "-"' >&2; exit 2 ;; esac
 	cb=$(call cachebust,$(LLAMACPP_REPO),$(REF)); \
 	commit=$$(printf '%s' "$$cb" | grep -xE '[0-9a-f]{40}' || true); \
@@ -105,6 +107,10 @@ _llamacpp-%:
 llamacpp/bench: ## Build llama.cpp bench variant (serve + llama-bench, llama-batched-bench): REF=<ref> [BACKEND=rocm|vulkan LLAMA_BUILD_EXAMPLES=ON]
 	@$(MAKE) --no-print-directory llamacpp VARIANT=bench REF=$(REF) GPU_TARGETS='$(GPU_TARGETS)' SBOM=$(SBOM)
 llamacpp-bench: llamacpp/bench
+
+llamacpp/video: ## Build llama.cpp video variant (serve + ffmpeg-free): REF=<ref> [BACKEND=rocm|vulkan SBOM=1]
+	@$(MAKE) --no-print-directory llamacpp VARIANT=video BACKEND='$(BACKEND)' REF='$(REF)' GPU_TARGETS='$(GPU_TARGETS)' SBOM='$(SBOM)'
+llamacpp-video: llamacpp/video
 portable-tarball: ## Extract self-contained ROCm+llama.cpp bundle from a built llamacpp image → dist/*.tar.gz + .sha256: PORTABLE_SRC_IMG=<img> (default IMG)
 	@[ "$(BACKEND)" = rocm ] || { echo "portable-tarball bundles the ROCm runtime closure; BACKEND=$(BACKEND) images have none"; exit 2; }
 	@PODMAN=$(PODMAN) PORTABLE_SRC_IMG='$(PORTABLE_SRC_IMG)' PORTABLE_BINARIES='$(PORTABLE_BINARIES)' \
