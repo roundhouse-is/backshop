@@ -992,12 +992,31 @@ def _list_whl_links(client: HttpClient, url: str) -> list[str]:
     )
 
 
+def _fetch_vllm_torch_minor(client: HttpClient, ref: str) -> tuple[int, int] | None:
+    """Return the (major, minor) torch version pinned in vLLM's pyproject.toml."""
+    quoted = urllib.parse.quote(ref, safe="/")
+    try:
+        text = client.get_text(
+            f"https://raw.githubusercontent.com/vllm-project/vllm/{quoted}/pyproject.toml"
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    m = re.search(
+        r"""(?m)^[^#\n]*["']torch\s*(?:==|>=)\s*([0-9]+\.[0-9]+(?:\.[0-9]+)?)""", text
+    )
+    if not m:
+        return None
+    return release_major_minor(m.group(1))
+
+
 def check_tier3(
     pins: dict[str, str],
     client: HttpClient,
     omni_newer_minor: dict[str, Any] | None = None,
+    copr_flm_version: str | None = None,
 ) -> dict[str, Any]:
     findings: list[dict[str, str]] = []
+    blocked: list[dict[str, str]] = []
     rocm_cur = pins["GO_FORWARD_VER"]
     rocm_latest, rocm_newer_major = find_latest_rocm_sdk(client, pins["FAMILY"], rocm_cur)
     rocm_sdk_update = rocm_latest != rocm_cur
@@ -1021,6 +1040,31 @@ def check_tier3(
             }
         )
 
+    # vLLM upstream release (fetched before torch check so we can inspect its torch pin)
+    cur_vllm = pins["GO_FORWARD_VLLM_REF"]
+    target_vllm_ref = cur_vllm
+    vllm_findings: list[dict[str, str]] = []
+    try:
+        rels = client.get_json("https://api.github.com/repos/vllm-project/vllm/releases?per_page=10")
+        stable = [r for r in rels if not r.get("prerelease") and not r.get("draft")]
+        if stable:
+            top_tag = max(stable, key=lambda r: parse_pep440(r["tag_name"]) or (0,))["tag_name"]
+            cv, tv = parse_pep440(cur_vllm), parse_pep440(top_tag)
+            if cv and tv and tv > cv:
+                target_vllm_ref = top_tag
+                vllm_findings.append(
+                    {
+                        "component": "vLLM release",
+                        "current": cur_vllm,
+                        "latest": top_tag,
+                        "note": "check torch pin in vLLM pyproject.toml",
+                    }
+                )
+    except Exception as exc:  # noqa: BLE001
+        vllm_findings.append(
+            {"component": "vLLM release", "current": cur_vllm, "latest": "?", "note": str(exc)}
+        )
+
     # PyTorch / torchvision / torchaudio on whl-next
     cp = "cp" + pins["GO_FORWARD_PY"].replace(".", "")
     torch_rocm = pins["GO_FORWARD_TORCH_ROCM"]
@@ -1028,6 +1072,7 @@ def check_tier3(
     rocm_targets = {torch_rocm}
     if rocm_sdk_update:
         rocm_targets.add(rocm_latest)
+    torch_stack: dict[str, tuple[str, str | None, bool, str | None]] = {}
     for pkg, pin_key in (
         ("torch", "GO_FORWARD_TORCH"),
         ("torchvision", "GO_FORWARD_TORCHVISION"),
@@ -1038,6 +1083,7 @@ def check_tier3(
         try:
             wheels = _list_whl_links(client, f"{index}{pkg}/")
         except Exception as exc:  # noqa: BLE001
+            torch_stack[pkg] = (cur_val, None, False, str(exc))
             findings.append(
                 {
                     "component": pkg,
@@ -1056,9 +1102,46 @@ def check_tier3(
                 pv = parse_pep440(ver)
                 if pv:
                     candidates.append((pv, ver))
+        top_ver = None
+        is_newer = False
         if candidates:
             top_key, top_ver = max(candidates, key=lambda x: x[0])
-            if cur_ver and top_key > cur_ver:
+            is_newer = bool(cur_ver and top_key > cur_ver)
+        torch_stack[pkg] = (cur_val, top_ver, is_newer, None)
+
+    cur_torch, top_torch, torch_newer, _ = torch_stack["torch"]
+    hold_torch_stack = False
+    if torch_newer and top_torch:
+        cur_mm = release_major_minor(cur_torch)
+        new_mm = release_major_minor(top_torch)
+        if cur_mm and new_mm and new_mm > cur_mm:
+            reasons: list[str] = []
+            rocm_suffix = "+" + top_torch.split("+", 1)[1] if "+" in top_torch else ""
+            tv_info = torch_stack["torchvision"]
+            ta_info = torch_stack["torchaudio"]
+            tv_ready = tv_info[2] and bool(tv_info[1]) and tv_info[1].endswith(rocm_suffix)
+            ta_ready = ta_info[2] and bool(ta_info[1]) and ta_info[1].endswith(rocm_suffix)
+            if tv_info[3] is None and not tv_ready:
+                reasons.append("no matching torchvision on whl-next")
+            if ta_info[3] is None and not ta_ready:
+                reasons.append("no matching torchaudio on whl-next")
+            vllm_torch_mm = _fetch_vllm_torch_minor(client, target_vllm_ref)
+            if vllm_torch_mm is not None and vllm_torch_mm < new_mm:
+                reasons.append(f"vLLM {target_vllm_ref} pins torch {vllm_torch_mm[0]}.{vllm_torch_mm[1]}")
+            if reasons:
+                hold_torch_stack = True
+                blocked.append(
+                    {
+                        "component": "torch",
+                        "current": cur_torch,
+                        "latest": top_torch,
+                        "note": "held: " + "; ".join(reasons),
+                    }
+                )
+    if not hold_torch_stack:
+        for pkg in ("torch", "torchvision", "torchaudio"):
+            cur_val, top_ver, is_newer, err = torch_stack[pkg]
+            if err is None and is_newer and top_ver:
                 findings.append(
                     {
                         "component": pkg,
@@ -1068,27 +1151,7 @@ def check_tier3(
                     }
                 )
 
-    # vLLM upstream release
-    cur_vllm = pins["GO_FORWARD_VLLM_REF"]
-    try:
-        rels = client.get_json("https://api.github.com/repos/vllm-project/vllm/releases?per_page=10")
-        stable = [r for r in rels if not r.get("prerelease") and not r.get("draft")]
-        if stable:
-            top_tag = max(stable, key=lambda r: parse_pep440(r["tag_name"]) or (0,))["tag_name"]
-            cv, tv = parse_pep440(cur_vllm), parse_pep440(top_tag)
-            if cv and tv and tv > cv:
-                findings.append(
-                    {
-                        "component": "vLLM release",
-                        "current": cur_vllm,
-                        "latest": top_tag,
-                        "note": "check torch pin in vLLM pyproject.toml",
-                    }
-                )
-    except Exception as exc:  # noqa: BLE001
-        findings.append(
-            {"component": "vLLM release", "current": cur_vllm, "latest": "?", "note": str(exc)}
-        )
+    findings.extend(vllm_findings)
 
     # AMD prebuilt vLLM & amd-aiter wheels
     fw = pins["GO_FORWARD_FRAMEWORKS"].rstrip("/")
@@ -1157,9 +1220,22 @@ def check_tier3(
             }
         )
 
-    # FastFlowLM upstream vs Copr lag
+    # FastFlowLM upstream vs Copr lag (use latest succeeded Copr build if newer than pin)
     flm_cur = pins["FLM_VERSION"]
-    flm_upstream_cur = flm_cur.split("-", 1)[0]
+    if copr_flm_version is None:
+        try:
+            copr_flm_version = find_latest_copr_npu(
+                client, pins["COPR_URL"], pins["FEDORA_VERSION"]
+            ).get("FLM_VERSION")
+        except Exception:  # noqa: BLE001
+            copr_flm_version = None
+    effective_flm = flm_cur
+    if copr_flm_version:
+        pin_flm_key = parse_pep440(flm_cur.split("-", 1)[0])
+        copr_flm_key = parse_pep440(copr_flm_version.split("-", 1)[0])
+        if pin_flm_key and copr_flm_key and copr_flm_key > pin_flm_key:
+            effective_flm = copr_flm_version
+    flm_upstream_cur = effective_flm.split("-", 1)[0]
     try:
         flm_rels = client.get_json(
             "https://api.github.com/repos/FastFlowLM/FastFlowLM/releases?per_page=5"
@@ -1172,7 +1248,7 @@ def check_tier3(
                 findings.append(
                     {
                         "component": "FastFlowLM upstream vs Copr",
-                        "current": flm_cur,
+                        "current": effective_flm,
                         "latest": top_flm,
                         "note": "check Copr build status in abn/amd-npu",
                     }
@@ -1181,7 +1257,7 @@ def check_tier3(
         findings.append(
             {
                 "component": "FastFlowLM upstream vs Copr",
-                "current": flm_cur,
+                "current": effective_flm,
                 "latest": "?",
                 "note": str(exc),
             }
@@ -1191,6 +1267,7 @@ def check_tier3(
         "rocm_sdk_update": rocm_sdk_update,
         "rocm_sdk_latest": rocm_latest,
         "findings": findings,
+        "blocked": blocked,
     }
 
 
@@ -1337,6 +1414,15 @@ def render_summary(result: dict[str, Any]) -> str:
                 lines.append(
                     f"| {f['component']} | `{f['current']}` | `{f['latest']}` | {f['note']} |"
                 )
+        blocked = result["tier3"].get("blocked") or []
+        if blocked:
+            lines.extend(["", "#### Held / Waiting on Upstream", ""])
+            lines.append("| Component | Current | Latest | Reason |")
+            lines.append("|---|---|---|---|")
+            for b in blocked:
+                lines.append(
+                    f"| {b['component']} | `{b['current']}` | `{b['latest']}` | {b['note']} |"
+                )
         lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
@@ -1482,7 +1568,18 @@ def main(argv: list[str] | None = None) -> int:
             outputs["tier2_engines"] = t2_engines
 
     if 3 in tiers:
-        t3 = check_tier3(pins, client, omni_newer_minor=omni_newer_minor)
+        copr_flm: str | None = None
+        if "tier2_rows" in result:
+            copr_flm = next(
+                (r["latest"] for r in result["tier2_rows"] if r["pin"] == "FLM_VERSION"),
+                None,
+            )
+        t3 = check_tier3(
+            pins,
+            client,
+            omni_newer_minor=omni_newer_minor,
+            copr_flm_version=copr_flm,
+        )
         result["tier3"] = t3
         outputs["tier3_has_updates"] = "true" if t3["findings"] else "false"
         outputs["rocm_sdk_update"] = "true" if t3["rocm_sdk_update"] else "false"
