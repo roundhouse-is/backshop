@@ -389,10 +389,17 @@ class TestCheckUpdates(unittest.TestCase):
             f"{pins['GO_FORWARD_INDEX']}torch/": text_resp(
                 '<a href="torch-2.15.0%2Brocm10.2.0-cp314-cp314-linux_x86_64.whl">x</a>'
             ),
-            f"{pins['GO_FORWARD_INDEX']}torchvision/": text_resp(""),
-            f"{pins['GO_FORWARD_INDEX']}torchaudio/": text_resp(""),
+            f"{pins['GO_FORWARD_INDEX']}torchvision/": text_resp(
+                '<a href="torchvision-0.30.0%2Brocm10.2.0-cp314-cp314-linux_x86_64.whl">x</a>'
+            ),
+            f"{pins['GO_FORWARD_INDEX']}torchaudio/": text_resp(
+                '<a href="torchaudio-2.11.1%2Brocm10.2.0-cp314-cp314-linux_x86_64.whl">x</a>'
+            ),
             "https://api.github.com/repos/vllm-project/vllm/releases?per_page=10": json_resp(
                 [{"tag_name": "v0.36.0", "prerelease": False, "draft": False}]
+            ),
+            "https://raw.githubusercontent.com/vllm-project/vllm/v0.36.0/pyproject.toml": text_resp(
+                'dependencies = ["torch == 2.15.0"]\n'
             ),
             f"{pins['GO_FORWARD_FRAMEWORKS']}/vllm/": text_resp(
                 '<a href="vllm-0.36.0%2Brocm10.3.0-cp314-cp314-linux_x86_64.whl">v</a>'
@@ -416,6 +423,175 @@ class TestCheckUpdates(unittest.TestCase):
         self.assertIn("amd-aiter wheel", comps)
         self.assertIn("vLLM-Omni (new minor)", comps)
         self.assertIn("FastFlowLM upstream vs Copr", comps)
+
+    def test_tier3_torch_minor_bump_held_until_triplet_and_vllm_ready(self) -> None:
+        pins = _base_pins()
+
+        def base_responses(
+            tv_html: str, ta_html: str, vllm_pyproject: str
+        ) -> dict[str, cu.HttpResponse | Exception]:
+            return {
+                cu.STABLE_TARBALL_URL: text_resp("therock-dist-linux-multiarch-10.2.0.tar.gz"),
+                f"{pins['GO_FORWARD_INDEX']}torch/": text_resp(
+                    '<a href="torch-2.15.0%2Brocm10.2.0-cp314-cp314-linux_x86_64.whl">x</a>'
+                ),
+                f"{pins['GO_FORWARD_INDEX']}torchvision/": text_resp(tv_html),
+                f"{pins['GO_FORWARD_INDEX']}torchaudio/": text_resp(ta_html),
+                "https://api.github.com/repos/vllm-project/vllm/releases?per_page=10": json_resp(
+                    [{"tag_name": "v0.35.0", "prerelease": False, "draft": False}]
+                ),
+                "https://raw.githubusercontent.com/vllm-project/vllm/v0.35.0/pyproject.toml": text_resp(
+                    vllm_pyproject
+                ),
+                f"{pins['GO_FORWARD_FRAMEWORKS']}/vllm/": text_resp(""),
+                f"{pins['GO_FORWARD_FRAMEWORKS']}/amd-aiter/": text_resp(""),
+                "https://api.github.com/repos/FastFlowLM/FastFlowLM/releases?per_page=5": json_resp(
+                    [{"tag_name": "v1.0.15", "prerelease": False, "draft": False}]
+                ),
+                "https://pypi.org/pypi/vllm-omni/json": json_resp({"releases": {}}),
+            }
+
+        # Case A: missing torchvision/torchaudio and vLLM still pins torch 2.14.0
+        t3_a = cu.check_tier3(
+            pins,
+            FakeHttpClient(base_responses("", "", 'dependencies = ["torch == 2.14.0"]\n')),
+            omni_newer_minor=None,
+            copr_flm_version="1.0.15-1.fc45",
+        )
+        self.assertEqual([f["component"] for f in t3_a["findings"]], [])
+        self.assertEqual(len(t3_a["blocked"]), 1)
+        self.assertEqual(t3_a["blocked"][0]["component"], "torch")
+        self.assertIn("torchvision", t3_a["blocked"][0]["note"])
+        self.assertIn("torchaudio", t3_a["blocked"][0]["note"])
+        self.assertIn("vLLM v0.35.0 pins torch 2.14", t3_a["blocked"][0]["note"])
+        summary_a = cu.render_summary({"tier3": t3_a})
+        self.assertIn("Held / Waiting on Upstream", summary_a)
+        self.assertIn("torch", summary_a)
+
+        # Case B: complete triplet, but vLLM still pins torch 2.14.0
+        tv_new = '<a href="torchvision-0.30.0%2Brocm10.2.0-cp314-cp314-linux_x86_64.whl">x</a>'
+        ta_new = '<a href="torchaudio-2.11.1%2Brocm10.2.0-cp314-cp314-linux_x86_64.whl">x</a>'
+        t3_b = cu.check_tier3(
+            pins,
+            FakeHttpClient(base_responses(tv_new, ta_new, 'dependencies = ["torch == 2.14.0"]\n')),
+            omni_newer_minor=None,
+            copr_flm_version="1.0.15-1.fc45",
+        )
+        self.assertEqual([f["component"] for f in t3_b["findings"]], [])
+        self.assertEqual(len(t3_b["blocked"]), 1)
+        self.assertIn("vLLM v0.35.0 pins torch 2.14", t3_b["blocked"][0]["note"])
+        self.assertNotIn("torchvision", t3_b["blocked"][0]["note"])
+        self.assertNotIn("torchaudio", t3_b["blocked"][0]["note"])
+
+        # Case C: complete triplet and vLLM pins torch 2.15.0 (ignoring comment) -> actionable
+        t3_c = cu.check_tier3(
+            pins,
+            FakeHttpClient(
+                base_responses(
+                    tv_new,
+                    ta_new,
+                    '# "torch == 2.13.0"\ndependencies = ["torch == 2.15.0"]\n',
+                )
+            ),
+            omni_newer_minor=None,
+            copr_flm_version="1.0.15-1.fc45",
+        )
+        self.assertEqual(t3_c["blocked"], [])
+        comps_c = {f["component"] for f in t3_c["findings"]}
+        self.assertEqual(comps_c, {"torch", "torchvision", "torchaudio"})
+
+        # Case D: same-minor torch patch bump (2.14.0 -> 2.14.1) is never held
+        patch_resp = base_responses("", "", 'dependencies = ["torch == 2.14.0"]\n')
+        patch_resp[f"{pins['GO_FORWARD_INDEX']}torch/"] = text_resp(
+            '<a href="torch-2.14.1%2Brocm10.2.0-cp314-cp314-linux_x86_64.whl">x</a>'
+        )
+        t3_d = cu.check_tier3(
+            pins, FakeHttpClient(patch_resp), copr_flm_version="1.0.15-1.fc45"
+        )
+        self.assertEqual(t3_d["blocked"], [])
+        self.assertEqual([f["component"] for f in t3_d["findings"]], ["torch"])
+
+        # Case E: +rocm suffix mismatch holds torch bump when ROCm SDK updates
+        rocm_resp = base_responses(tv_new, ta_new, 'dependencies = ["torch == 2.15.0"]\n')
+        rocm_resp[cu.STABLE_TARBALL_URL] = text_resp("therock-dist-linux-multiarch-10.3.0.tar.gz")
+        rocm_resp[f"{pins['GO_FORWARD_INDEX']}torch/"] = text_resp(
+            '<a href="torch-2.15.0%2Brocm10.3.0-cp314-cp314-linux_x86_64.whl">x</a>'
+        )
+        t3_e = cu.check_tier3(
+            pins, FakeHttpClient(rocm_resp), copr_flm_version="1.0.15-1.fc45"
+        )
+        self.assertEqual(len(t3_e["blocked"]), 1)
+        self.assertIn("torchvision", t3_e["blocked"][0]["note"])
+        self.assertIn("torchaudio", t3_e["blocked"][0]["note"])
+
+        # Case F: main() with blocked-only sets tier3_has_updates=false and skips issue.md
+        with tempfile.TemporaryDirectory() as td:
+            gh_out = Path(td) / "github_output"
+            issue_md = Path(td) / "issue.md"
+            with (
+                mock.patch.object(cu, "load_pins", return_value=pins),
+                mock.patch.object(
+                    cu,
+                    "HttpClient",
+                    return_value=FakeHttpClient(
+                        base_responses("", "", 'dependencies = ["torch == 2.14.0"]\n')
+                    ),
+                ),
+                mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(gh_out)}, clear=False),
+            ):
+                rc = cu.main(
+                    [
+                        "--mode",
+                        "check",
+                        "--tier",
+                        "3",
+                        "--owner",
+                        "roundhouse-is",
+                        "--issue-body-out",
+                        str(issue_md),
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertIn("tier3_has_updates=false\n", gh_out.read_text(encoding="utf-8"))
+            self.assertFalse(issue_md.exists())
+
+    def test_tier3_flm_uses_copr_latest_succeeded(self) -> None:
+        pins = _base_pins()
+        responses: dict[str, cu.HttpResponse | Exception] = {
+            cu.STABLE_TARBALL_URL: text_resp("therock-dist-linux-multiarch-10.2.0.tar.gz"),
+            f"{pins['GO_FORWARD_INDEX']}torch/": text_resp(""),
+            f"{pins['GO_FORWARD_INDEX']}torchvision/": text_resp(""),
+            f"{pins['GO_FORWARD_INDEX']}torchaudio/": text_resp(""),
+            "https://api.github.com/repos/vllm-project/vllm/releases?per_page=10": json_resp(
+                [{"tag_name": "v0.35.0", "prerelease": False, "draft": False}]
+            ),
+            f"{pins['GO_FORWARD_FRAMEWORKS']}/vllm/": text_resp(""),
+            f"{pins['GO_FORWARD_FRAMEWORKS']}/amd-aiter/": text_resp(""),
+            "https://api.github.com/repos/FastFlowLM/FastFlowLM/releases?per_page=5": json_resp(
+                [{"tag_name": "v1.0.17", "prerelease": False, "draft": False}]
+            ),
+            "https://pypi.org/pypi/vllm-omni/json": json_resp({"releases": {}}),
+        }
+        t3_built = cu.check_tier3(
+            pins, FakeHttpClient(responses), copr_flm_version="1.0.17-1.fc45"
+        )
+        self.assertNotIn(
+            "FastFlowLM upstream vs Copr", {f["component"] for f in t3_built["findings"]}
+        )
+        t3_lag = cu.check_tier3(
+            pins, FakeHttpClient(responses), copr_flm_version="1.0.15-1.fc45"
+        )
+        self.assertIn(
+            "FastFlowLM upstream vs Copr", {f["component"] for f in t3_lag["findings"]}
+        )
+        # Older Copr version must not downgrade effective current version.
+        t3_older = cu.check_tier3(
+            pins, FakeHttpClient(responses), copr_flm_version="1.0.14-1.fc45"
+        )
+        flm_finding = next(
+            f for f in t3_older["findings"] if f["component"] == "FastFlowLM upstream vs Copr"
+        )
+        self.assertEqual(flm_finding["current"], "1.0.15-1.fc45")
 
     def test_affected_engines_mapping_and_git_comment_only(self) -> None:
         base = {"MESA_VERSION": "26.3.2-2.fc45", "LUCEBOX_REF": "a" * 40, "FEDORA_RUNTIME_BASE": "x"}

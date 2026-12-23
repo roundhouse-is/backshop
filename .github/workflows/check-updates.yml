@@ -3,9 +3,9 @@ name: Check Upstream Updates
 on:
   schedule:
     # Daily Tier 2 (pin PRs) and Tier 3 (coupled stack issue + ROCm SDK check)
-    - cron: '0 6 * * *'
+    - cron: '23 5 * * *'
     # Weekly Monday Tier 1 floating master rebuild check
-    - cron: '0 7 * * 1'
+    - cron: '17 6 * * 1'
   workflow_dispatch:
     inputs:
       tier:
@@ -85,7 +85,7 @@ jobs:
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
           if [ "$EVENT_NAME" = "schedule" ]; then
-            if [ "$SCHEDULE" = "0 7 * * 1" ]; then
+            if [ "$SCHEDULE" = "17 6 * * 1" ]; then
               tier="1"
             else
               tier="2,3"
@@ -163,18 +163,23 @@ jobs:
             gh pr create --base main --head "$branch" --title "chore(versions): bump pinned dependencies" --body-file pr.md
           fi
 
-      - name: Create or Update Tier 3 Tracking Issue
-        if: steps.resolve.outputs.dry_run != 'true' && steps.run_check.outputs.tier3_has_updates == 'true'
+      - name: Sync Tier 3 Tracking Issue
+        if: steps.resolve.outputs.dry_run != 'true' && (steps.resolve.outputs.tier == 'all' || contains(steps.resolve.outputs.tier, '3'))
         env:
           GH_TOKEN: ${{ github.token }}
+          TIER3_HAS_UPDATES: ${{ steps.run_check.outputs.tier3_has_updates }}
         run: |
           title="[updates] Coupled ROCm / Torch / vLLM stack updates"
           existing=$(gh issue list --state open --limit 100 --json number,title \
             | python3 -c 'import json,sys; t=sys.argv[1]; items=json.load(sys.stdin); print(next((str(i["number"]) for i in items if i["title"]==t), ""))' "$title")
-          if [ -n "$existing" ]; then
-            gh issue edit "$existing" --body-file issue.md
-          else
-            gh issue create --title "$title" --body-file issue.md
+          if [ "$TIER3_HAS_UPDATES" = "true" ]; then
+            if [ -n "$existing" ]; then
+              gh issue edit "$existing" --body-file issue.md
+            else
+              gh issue create --title "$title" --body-file issue.md
+            fi
+          elif [ -n "$existing" ]; then
+            gh issue close "$existing" --comment "All tracked coupled stack updates are resolved or held upstream."
           fi
 
       - name: Dedupe ROCm SDK Release
