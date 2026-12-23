@@ -157,6 +157,7 @@ jobs:
       release_name: ${{ steps.matrix.outputs.release_name }}
       resolved_rocm: ${{ steps.matrix.outputs.resolved_rocm }}
       resolved_targets: ${{ steps.matrix.outputs.resolved_targets }}
+      resolved_arch: ${{ steps.matrix.outputs.resolved_arch }}
       resolved_mesa: ${{ steps.matrix.outputs.resolved_mesa }}
       resolved_flm: ${{ steps.matrix.outputs.resolved_flm }}
       resolved_hrx: ${{ steps.matrix.outputs.resolved_hrx }}
@@ -346,6 +347,7 @@ jobs:
             echo "release_name=$release_name"
             echo "resolved_rocm=$rocm_ver"
             echo "resolved_targets=$targets"
+            echo "resolved_arch=$arch"
             echo "resolved_mesa=$mesa"
             echo "resolved_flm=$flm"
             echo "resolved_hrx=$hrx"
@@ -357,6 +359,9 @@ jobs:
     if: needs.resolve.outputs.needs_rocm == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    concurrency:
+      group: backshop-bases-${{ needs.resolve.outputs.publish_images == 'true' && 'publish' || 'dryrun' }}-${{ needs.resolve.outputs.resolved_rocm }}-${{ needs.resolve.outputs.resolved_arch }}
+      cancel-in-progress: ${{ needs.resolve.outputs.publish_images != 'true' }}
     permissions:
       contents: read
       packages: write
@@ -379,18 +384,35 @@ jobs:
         run: |
           [ -n "$ROCM_VERSION_IN" ] && echo "ROCM_VERSION=$ROCM_VERSION_IN" >> "$GITHUB_ENV"
           [ -n "$GPU_TARGETS_IN" ] && echo "GPU_TARGETS=$GPU_TARGETS_IN" >> "$GITHUB_ENV"
-          true
+          echo "PODMAN_BUILD_ARGS=--label dev.backshop.ci.run_id=${GITHUB_RUN_ID} --label dev.backshop.ci.run_attempt=${GITHUB_RUN_ATTEMPT} --label dev.backshop.ci.repo_sha=${GITHUB_SHA}" >> "$GITHUB_ENV"
 
       - name: Fetch ROCm SDK Tarball
         run: make rocm-fetch
 
       - name: Build & Push Shared ROCm Base Images
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           make bases
           rm -f therock/dist/*.tar.gz
+          push_if_fresh() {
+            local img="$1" rc=0
+            python3 .github/scripts/check_release_freshness.py \
+              --mode oci-push \
+              --repo "$GITHUB_REPOSITORY" \
+              --image "$img" \
+              --run-id "$GITHUB_RUN_ID" \
+              --run-attempt "$GITHUB_RUN_ATTEMPT" \
+              --sha "$GITHUB_SHA" || rc=$?
+            case "$rc" in
+              0) podman push "$img" ;;
+              2) echo "skipped stale push: $img" ;;
+              *) exit "$rc" ;;
+            esac
+          }
           if [ "$PUBLISH_IMAGES" = "true" ]; then
-            podman push "$(make -s print-BUILD_IMAGE)"
-            podman push "$(make -s print-RUNTIME_IMAGE)"
+            push_if_fresh "$(make -s print-BUILD_IMAGE)"
+            push_if_fresh "$(make -s print-RUNTIME_IMAGE)"
           fi
 
   non-rocm-engines:
@@ -398,6 +420,9 @@ jobs:
     if: needs.resolve.outputs.has_non_rocm == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    concurrency:
+      group: backshop-non-rocm-${{ needs.resolve.outputs.publish_images == 'true' && 'publish' || 'dryrun' }}-${{ matrix.engine }}
+      cancel-in-progress: ${{ needs.resolve.outputs.publish_images != 'true' }}
     permissions:
       contents: read
       packages: write
@@ -430,9 +455,11 @@ jobs:
           [ -n "$FLM_VERSION_IN" ] && echo "FLM_VERSION=$FLM_VERSION_IN" >> "$GITHUB_ENV"
           [ -n "$HRX_VERSION_IN" ] && echo "HRX_VERSION=$HRX_VERSION_IN" >> "$GITHUB_ENV"
           [ -n "$XRT_VERSION_IN" ] && echo "XRT_VERSION=$XRT_VERSION_IN" >> "$GITHUB_ENV"
-          true
+          echo "PODMAN_BUILD_ARGS=--label dev.backshop.ci.run_id=${GITHUB_RUN_ID} --label dev.backshop.ci.run_attempt=${GITHUB_RUN_ATTEMPT} --label dev.backshop.ci.repo_sha=${GITHUB_SHA}" >> "$GITHUB_ENV"
 
       - name: Build & Push Engine
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           case "$ENGINE_ITEM" in
             llamacpp-vulkan)
@@ -453,10 +480,25 @@ jobs:
               ;;
             *) echo "unknown non-rocm engine: $ENGINE_ITEM"; exit 1 ;;
           esac
+          push_if_fresh() {
+            local img="$1" rc=0
+            python3 .github/scripts/check_release_freshness.py \
+              --mode oci-push \
+              --repo "$GITHUB_REPOSITORY" \
+              --image "$img" \
+              --run-id "$GITHUB_RUN_ID" \
+              --run-attempt "$GITHUB_RUN_ATTEMPT" \
+              --sha "$GITHUB_SHA" || rc=$?
+            case "$rc" in
+              0) podman push "$img" ;;
+              2) echo "skipped stale push: $img" ;;
+              *) exit "$rc" ;;
+            esac
+          }
           if [ "$PUBLISH_IMAGES" = "true" ]; then
             while IFS= read -r img; do
               [ -n "$img" ] || continue
-              podman push "$img"
+              push_if_fresh "$img"
             done < <(podman images --format '{{.Repository}}:{{.Tag}}' --filter "reference=${IMAGE_REGISTRY}/*" | grep -v '<none>')
           fi
 
@@ -472,6 +514,9 @@ jobs:
     if: always() && needs.resolve.outputs.has_rocm == 'true' && (needs.bases.result == 'success' || needs.bases.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    concurrency:
+      group: backshop-rocm-${{ needs.resolve.outputs.publish_images == 'true' && 'publish' || 'dryrun' }}-${{ matrix.engine }}-${{ needs.resolve.outputs.resolved_rocm }}-${{ needs.resolve.outputs.resolved_arch }}
+      cancel-in-progress: ${{ needs.resolve.outputs.publish_images != 'true' }}
     permissions:
       contents: read
       packages: write
@@ -504,7 +549,7 @@ jobs:
         run: |
           [ -n "$ROCM_VERSION_IN" ] && echo "ROCM_VERSION=$ROCM_VERSION_IN" >> "$GITHUB_ENV"
           [ -n "$GPU_TARGETS_IN" ] && echo "GPU_TARGETS=$GPU_TARGETS_IN" >> "$GITHUB_ENV"
-          true
+          echo "PODMAN_BUILD_ARGS=--label dev.backshop.ci.run_id=${GITHUB_RUN_ID} --label dev.backshop.ci.run_attempt=${GITHUB_RUN_ATTEMPT} --label dev.backshop.ci.repo_sha=${GITHUB_SHA}" >> "$GITHUB_ENV"
 
       - name: Acquire Shared ROCm Base Images
         run: |
@@ -519,6 +564,8 @@ jobs:
           fi
 
       - name: Build & Push Engine
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           case "$ENGINE_ITEM" in
             llamacpp)
@@ -550,6 +597,21 @@ jobs:
             lucebox) make lucebox SBOM=1 ;;
             *) echo "unknown rocm engine: $ENGINE_ITEM"; exit 1 ;;
           esac
+          push_if_fresh() {
+            local img="$1" rc=0
+            python3 .github/scripts/check_release_freshness.py \
+              --mode oci-push \
+              --repo "$GITHUB_REPOSITORY" \
+              --image "$img" \
+              --run-id "$GITHUB_RUN_ID" \
+              --run-attempt "$GITHUB_RUN_ATTEMPT" \
+              --sha "$GITHUB_SHA" || rc=$?
+            case "$rc" in
+              0) podman push "$img" ;;
+              2) echo "skipped stale push: $img" ;;
+              *) exit "$rc" ;;
+            esac
+          }
           if [ "$PUBLISH_IMAGES" = "true" ]; then
             build_img=$(make -s print-BUILD_IMAGE)
             runtime_img=$(make -s print-RUNTIME_IMAGE)
@@ -557,7 +619,7 @@ jobs:
               [ -n "$img" ] || continue
               [ "$img" = "$build_img" ] && continue
               [ "$img" = "$runtime_img" ] && continue
-              podman push "$img"
+              push_if_fresh "$img"
             done < <(podman images --format '{{.Repository}}:{{.Tag}}' --filter "reference=${IMAGE_REGISTRY}/*" | grep -v '<none>')
           fi
 
@@ -575,6 +637,9 @@ jobs:
     needs: [resolve, bases, non-rocm-engines, rocm-engines]
     if: always() && needs.resolve.outputs.publish_release == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
+    concurrency:
+      group: backshop-release-${{ needs.resolve.outputs.release_tag }}
+      cancel-in-progress: false
     permissions:
       contents: write
     env:
@@ -589,7 +654,11 @@ jobs:
       FLM_VER: ${{ needs.resolve.outputs.resolved_flm }}
       HRX_VER: ${{ needs.resolve.outputs.resolved_hrx }}
       XRT_VER: ${{ needs.resolve.outputs.resolved_xrt }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
     steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
       - name: Download Built Assets
         uses: actions/download-artifact@v8
         with:
@@ -630,10 +699,32 @@ jobs:
             echo "## Assets"
             echo "- **Portable tarball** (llama.cpp only): binaries plus the embedded ROCm runtime closure, with a \`.sha256\` sidecar."
             echo "- **SBOMs**: CycloneDX (\`.cdx.json\`) and SPDX (\`.spdx.json\`) for every engine image built."
+            echo
+            python3 .github/scripts/check_release_freshness.py \
+              --mode format-metadata \
+              --run-id "$GITHUB_RUN_ID" \
+              --run-attempt "$GITHUB_RUN_ATTEMPT" \
+              --sha "$GITHUB_SHA"
           } > release-notes.md
           ls -la release-assets
 
+      - name: Check Release Freshness
+        id: freshness_guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 .github/scripts/check_release_freshness.py \
+            --mode release \
+            --repo "$GITHUB_REPOSITORY" \
+            --release-tag "$RELEASE_TAG" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --sha "$GITHUB_SHA" \
+            --ref "$GITHUB_REF" \
+            --default-branch "$DEFAULT_BRANCH"
+
       - name: Create GitHub Release
+        if: steps.freshness_guard.outputs.should_publish == 'true'
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ env.RELEASE_TAG }}
@@ -643,5 +734,6 @@ jobs:
           fail_on_unmatched_files: false
           draft: false
           prerelease: false
+          make_latest: ${{ steps.freshness_guard.outputs.make_latest }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

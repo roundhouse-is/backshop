@@ -6,6 +6,10 @@ on:
       - main
   pull_request:
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -27,6 +31,7 @@ jobs:
           export PATH="$HOME/go/bin:$PATH"
           tests/make-matrix.sh
           python3 -m unittest tests/test_check_updates.py
+          python3 -m unittest tests/test_release_freshness.py
           python3 -m unittest engines/diffusers/tests/test_diffusers_serve.py
           okf validate docs/
 

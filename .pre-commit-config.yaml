@@ -75,6 +75,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^(\.github/scripts/check_updates\.py|tests/test_check_updates\.py|versions/|engines/lucebox/lucebox\.mk)$
+      - id: release-freshness-tests
+        name: release freshness guard unit tests
+        entry: python3 -m unittest tests/test_release_freshness.py
+        language: system
+        pass_filenames: false
+        files: ^(\.github/scripts/check_release_freshness\.py|tests/test_release_freshness\.py|\.github/workflows/build-and-release\.yml)$
       - id: diffusers-serve-tests
         name: rh-diffusers-serve unit tests
         entry: python3 -m unittest engines/diffusers/tests/test_diffusers_serve.py
