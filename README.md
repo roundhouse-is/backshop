@@ -11,6 +11,7 @@ Operational contract and build invariants live in [`AGENTS.md`](AGENTS.md). Arch
 | `rocm-build` / `rocm-runtime` | AMD ROCm SDK bases (`gfx1100;gfx1150;gfx1151;gfx1201`) | `make bases` | `ENABLE_CDNA=1`, `ROCM_VERSION=...` |
 | `llamacpp` | AMD ROCm (HIP) or Vulkan (Mesa RADV) | `make llamacpp` | `BACKEND=rocm\|vulkan`, `VARIANT=serve\|bench\|video` |
 | `sdcpp` | `stable-diffusion.cpp` on ROCm (HIP) or Vulkan (Mesa RADV) | `make sdcpp` | `BACKEND=rocm\|vulkan`, `SDCPP_REF=...` |
+| `audiocpp` | `audio.cpp` on ROCm (HIP) or Vulkan (Mesa RADV) | `make audiocpp` | `BACKEND=rocm\|vulkan`, `AUDIOCPP_REF=...` |
 | `pytorch` | De-vendored ROCm PyTorch base | `make pytorch` | Go-forward (`3.14`) or stable (`3.13`) |
 | `vllm` | vLLM on `pytorch` / ROCm | `make vllm` | `VARIANT=serve\|video` (`make vllm/video`), `VLLM_SOURCE=auto\|prebuilt\|source` |
 | `vllm-omni` | vLLM-Omni multimodal server on `vllm` (`VLLM_ROCM_USE_AITER=0`) | `make vllm-omni` | `VLLM_OMNI_VERSION=...` |
@@ -47,6 +48,7 @@ make rocm/fetch bases GPU_TARGETS=gfx1201
 # 2. ROCm engines
 make llamacpp REF=master
 make sdcpp SDCPP_REF=master
+make audiocpp AUDIOCPP_REF=main
 make pytorch && make infinity && make diffusers && make diffusers/video
 make vllm && make vllm-omni
 make lucebox
@@ -54,6 +56,7 @@ make lucebox
 # 3. Non-ROCm engines (no rocm/fetch or bases needed)
 make llamacpp BACKEND=vulkan REF=b11515
 make sdcpp BACKEND=vulkan SDCPP_REF=master
+make audiocpp BACKEND=vulkan AUDIOCPP_REF=main
 make flm
 make loom
 

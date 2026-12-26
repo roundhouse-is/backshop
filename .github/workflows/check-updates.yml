@@ -4,7 +4,7 @@ on:
   schedule:
     # Daily Tier 2 (pin PRs) and Tier 3 (coupled stack issue + ROCm SDK check)
     - cron: '23 5 * * *'
-    # Weekly Monday Tier 1 floating master rebuild check
+    # Weekly Monday Tier 1 floating master/main rebuild check
     - cron: '17 6 * * 1'
   workflow_dispatch:
     inputs:
@@ -218,7 +218,7 @@ jobs:
       packages: write
     uses: ./.github/workflows/build-and-release.yml
     with:
-      engine: 'llamacpp sdcpp lucebox'
+      engine: 'llamacpp sdcpp audiocpp lucebox'
       rocm_version: ${{ needs.check.outputs.rocm_sdk_latest }}
       source_ref: master
       publish_release: true

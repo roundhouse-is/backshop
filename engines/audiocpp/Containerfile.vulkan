@@ -1,0 +1,167 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# audio.cpp (Vulkan, Mesa RADV) on Fedora. No ROCm.
+# Targets: build / mesa / serve. Build through `make audiocpp BACKEND=vulkan`,
+# which passes the digest-pinned bases and the Mesa pin from versions/common.mk.
+# Design rationale: AGENTS.md §6; docs/adr/0006-vulkan-backend-and-amd-enablement-scope.md.
+# ---------------------------------------------------------------------------
+
+ARG BUILD_IMAGE
+ARG RUNTIME_IMAGE
+
+FROM ${BUILD_IMAGE} AS build
+
+RUN --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    dnf install -y --setopt=install_weak_deps=False --nodocs \
+        cmake ninja-build ccache gcc-c++ git \
+        glslc spirv-headers-devel vulkan-loader-devel
+ENV CCACHE_DIR=/ccache \
+    CCACHE_MAXSIZE=10G
+
+ARG AUDIOCPP_REPO=0xShug0/audio.cpp
+RUN repo="${AUDIOCPP_REPO}"; \
+    case "${repo}" in \
+      http://*|https://*|git@*|/*) ;; \
+      *) repo="https://github.com/${repo}.git" ;; \
+    esac; \
+    git clone "${repo}" /src/audiocpp
+
+ARG AUDIOCPP_REF=main
+ARG AUDIOCPP_MODEL_SET=full
+ARG AUDIOCPP_MODELS=
+ARG AUDIOCPP_EXTRA_CMAKE_ARGS=
+WORKDIR /src/audiocpp
+# The Makefile sets CACHEBUST to the ref's current commit, so this fetch
+# reruns only when the ref has moved. AUDIOCPP_COMMIT is that full commit
+# (annotated tags peeled); the checked-out HEAD must equal it, so the revision
+# label below names the source that was built.
+ARG CACHEBUST=0
+ARG AUDIOCPP_COMMIT
+RUN test -n "${AUDIOCPP_COMMIT}" \
+    || { echo "AUDIOCPP_COMMIT is required: build via 'make audiocpp BACKEND=vulkan'" >&2; exit 1; }
+RUN case "${AUDIOCPP_REF}" in -*) echo "AUDIOCPP_REF must not start with -" >&2; exit 2 ;; esac; \
+    git fetch --tags --end-of-options origin "${AUDIOCPP_REF}" \
+    && git checkout --detach FETCH_HEAD
+RUN head=$(git rev-parse HEAD); echo "${head}" > /src/AUDIOCPP_SHA; cat /src/AUDIOCPP_SHA; \
+    if [ "${AUDIOCPP_COMMIT}" != unresolved ] && [ "${head}" != "${AUDIOCPP_COMMIT}" ]; then \
+      echo "checked out ${head}, but ${AUDIOCPP_REF} resolved to ${AUDIOCPP_COMMIT}: rebuild" >&2; exit 1; \
+    fi
+RUN git submodule update --init --recursive --depth 1
+
+RUN --mount=type=cache,target=/ccache,sharing=locked \
+    cmake -S . -B build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DAUDIOCPP_MODEL_SET="${AUDIOCPP_MODEL_SET}" \
+      -DAUDIOCPP_MODELS="${AUDIOCPP_MODELS}" \
+      -DAUDIOCPP_DEPLOYMENT_BUILD=ON \
+      -DAUDIOCPP_BUILD_NATIVE_MODEL_MANAGER=OFF \
+      -DAUDIOCPP_VERSION="${AUDIOCPP_REF}" \
+      -DENGINE_ENABLE_CPU_ALL_VARIANTS=ON \
+      -DGGML_BACKEND_DIR=/usr/local/lib64 \
+      -DENGINE_ENABLE_CUDA=OFF \
+      -DENGINE_ENABLE_HIP=OFF \
+      -DENGINE_ENABLE_VULKAN=ON \
+      -DENGINE_ENABLE_OPENMP=ON \
+      -DENGINE_BUILD_EXAMPLES=OFF \
+      -DENGINE_BUILD_TESTS=OFF \
+      -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+      -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+      ${AUDIOCPP_EXTRA_CMAKE_ARGS} \
+    && cmake --build build --config Release -j"$(nproc)" \
+      --target audiocpp_server audiocpp_cli audiocpp_gguf \
+    && ccache --show-stats
+
+RUN set -e; \
+    mkdir -p /out/bin /out/lib64; \
+    cp build/bin/audiocpp_server build/bin/audiocpp_cli build/bin/audiocpp_gguf /out/bin/; \
+    find build -path '*/CMakeFiles/*' -prune -o \( -type f -o -type l \) -name '*.so*' -print \
+      | while IFS= read -r f; do \
+          base=$(basename "$f"); \
+          if [ -e "/out/lib64/$base" ] || [ -L "/out/lib64/$base" ]; then \
+            echo "duplicate shared library basename: $base ($f)" >&2; exit 1; \
+          fi; \
+          cp -P "$f" /out/lib64/; \
+        done; \
+    test -f /out/lib64/libggml-vulkan.so; \
+    ls /out/lib64/libggml-cpu-*.so >/dev/null; \
+    echo "== audiocpp_server NEEDED (Vulkan) =="; \
+    ldd build/bin/audiocpp_server | awk '/=>/{print $1" => "$3}' | sort
+
+# Mesa comes from Koji at the exact build pinned in versions/common.mk.
+FROM ${BUILD_IMAGE} AS mesa
+ARG MESA_VERSION
+ARG MESA_KOJI
+ARG MESA_SIGNING_KEY
+RUN test -n "${MESA_VERSION}" && test -n "${MESA_KOJI}" && test -n "${MESA_SIGNING_KEY}" \
+    || { echo "MESA_VERSION, MESA_KOJI and MESA_SIGNING_KEY are required: build via 'make audiocpp BACKEND=vulkan'" >&2; exit 1; }
+RUN printf '%s' "${MESA_VERSION}" | grep -qxE '[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+' \
+    || { echo "MESA_VERSION=${MESA_VERSION} is not <version>-<release>.fc<N>" >&2; exit 1; }
+RUN printf '%s' "${MESA_SIGNING_KEY}" | grep -qxE '[0-9a-f]{8}' \
+    || { echo "MESA_SIGNING_KEY=${MESA_SIGNING_KEY} is not an 8-digit key id" >&2; exit 1; }
+RUN fc="fc$(rpm -E %fedora)"; \
+    case "${MESA_VERSION}" in *."${fc}") ;; \
+      *) echo "MESA_VERSION=${MESA_VERSION} is not a ${fc} build" >&2; exit 1 ;; \
+    esac; \
+    ver="${MESA_VERSION%-*}"; rel="${MESA_VERSION##*-}"; \
+    mkdir /rpms && cd /rpms \
+    && for p in mesa-vulkan-drivers mesa-filesystem; do \
+         curl -fsSLO "${MESA_KOJI}/${ver}/${rel}/data/signed/${MESA_SIGNING_KEY}/x86_64/${p}-${MESA_VERSION}.x86_64.rpm" || exit 1; \
+       done \
+    && key="/usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-$(rpm -E %fedora)-primary"; \
+    [ -f "$key" ] || key="/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$(rpm -E %fedora)-primary"; \
+    rpmkeys --import "$key"
+RUN n=0; \
+    for f in /rpms/*.rpm; do \
+      n=$((n + 1)); \
+      out=$(rpmkeys -Kv --define '_pkgverify_level all' "${f}") \
+        || { printf '%s\n' "${out}" >&2; echo "${f}: signature check failed" >&2; exit 1; }; \
+      printf '%s\n' "${out}"; \
+      printf '%s\n' "${out}" | grep -qiE "signature, key (id|fingerprint): [0-9a-f]*${MESA_SIGNING_KEY}: OK" \
+        || { echo "${f}: not signed by key ${MESA_SIGNING_KEY}" >&2; exit 1; }; \
+    done; \
+    [ "${n}" -eq 2 ] || { echo "expected 2 Mesa RPMs, found ${n}" >&2; exit 1; }
+
+FROM ${RUNTIME_IMAGE} AS serve
+ARG MESA_VERSION
+RUN --mount=type=bind,from=mesa,source=/rpms,target=/rpms \
+    --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
+    microdnf install -y --setopt=install_weak_deps=False --nodocs \
+        /rpms/*.rpm vulkan-loader libgomp libstdc++ \
+    && test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' mesa-vulkan-drivers)" = "${MESA_VERSION}" \
+    && test -f /usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+COPY --from=build /out/bin/ /usr/local/bin/
+COPY --from=build /out/lib64/ /usr/local/lib64/
+COPY --from=build /src/AUDIOCPP_SHA /etc/audiocpp-build-sha
+RUN set -e; \
+    printf '%s\n' /usr/local/lib64 > /etc/ld.so.conf.d/audiocpp.conf; \
+    ldconfig; \
+    if find /usr/local/lib64 -xtype l | grep -q .; then \
+      echo "broken symlink(s) in /usr/local/lib64:" >&2; \
+      find /usr/local/lib64 -xtype l >&2; \
+      exit 1; \
+    fi; \
+    for f in /usr/local/bin/audiocpp_server /usr/local/bin/audiocpp_cli /usr/local/bin/audiocpp_gguf /usr/local/lib64/*.so*; do \
+      [ -f "$f" ] && [ ! -L "$f" ] || continue; \
+      out=$(ldd "$f"); \
+      if printf '%s\n' "$out" | grep -q 'not found'; then \
+        echo "missing shared library in $f:" >&2; \
+        printf '%s\n' "$out" | grep 'not found' >&2; \
+        exit 1; \
+      fi; \
+    done
+# RADV only: mesa-vulkan-drivers also ships lavapipe, a CPU Vulkan driver that
+# would otherwise be picked up silently when RADV cannot open the GPU.
+ENV VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/audiocpp_server"]
+CMD ["--help"]
+ARG AUDIOCPP_REF
+ARG AUDIOCPP_COMMIT
+LABEL org.opencontainers.image.title="audiocpp" \
+      org.opencontainers.image.description="audio.cpp (Vulkan, Mesa RADV): serve" \
+      org.opencontainers.image.version="${AUDIOCPP_REF}" \
+      org.opencontainers.image.revision="${AUDIOCPP_COMMIT}" \
+      io.backshop.engine="audiocpp" \
+      io.backshop.backend="vulkan" \
+      audiocpp.backend="vulkan" \
+      mesa.version="${MESA_VERSION}"

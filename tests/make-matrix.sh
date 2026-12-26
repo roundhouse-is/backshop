@@ -30,6 +30,7 @@ unset ROCM_VERSION GPU_TARGETS FAMILY ENABLE_CDNA LUCEBOX_GPU_TARGETS REF VARIAN
   FLM_VERSION HRX_VERSION XRT_VERSION FLM_RUNTIME FLM_IMG FLM_TAG NPU_MODELS NPU_DEVICE WITH_VULKAN BENCH_RUNS BENCH_TOKENS BENCH_NPU_DIR PORT \
   LOOM_VERSION LOOM_WHL_URL LOOM_WHL_SHA256 LOOM_VARIANT LOOM_IMG LOOM_DEVICE \
   SDCPP_REPO SDCPP_REF SD_EXTRA_CMAKE_ARGS SDCPP_IMG \
+  AUDIOCPP_REPO AUDIOCPP_REF AUDIOCPP_MODEL_SET AUDIOCPP_MODELS AUDIOCPP_EXTRA_CMAKE_ARGS AUDIOCPP_IMG AUDIOCPP_FAMILY AUDIOCPP_CONFIG \
   INFINITY_VERSION INFINITY_WHL_URL INFINITY_WHL_SHA256 INFINITY_TRANSFORMERS INFINITY_BASE_IMG INFINITY_IMG \
   RECIPES_DIR RECIPE VLLM_VARIANT \
   IMAGE_REGISTRY TRITON_CACHE EXTRA_ARGS PODMAN_RUN_ARGS PODMAN_BUILD_ARGS VLLM_WHL
@@ -154,6 +155,7 @@ log_has "clean-images follows the registry" "reference=registry.example/rocm-run
 log_has "clean-images covers flm" "reference=registry.example/flm"
 log_has "clean-images covers loom" "reference=registry.example/loom"
 log_has "clean-images covers sdcpp" "reference=registry.example/sdcpp"
+log_has "clean-images covers audiocpp" "reference=registry.example/audiocpp"
 log_has "clean-images covers diffusers" "reference=registry.example/diffusers"
 log_has "clean-images covers vllm-omni" "reference=registry.example/vllm-omni"
 
@@ -669,6 +671,69 @@ log_has "sdcpp/run vulkan uses render nodes only and SDCPP_IMG override" "--devi
 if grep -q -- "/dev/kfd" "$PODMAN_LOG"; then fail "sdcpp/run vulkan has no /dev/kfd"; else pass "sdcpp/run vulkan has no /dev/kfd"; fi
 run_target sdcpp-run 0 MODEL=model.gguf
 log_has "sdcpp-run is an alias of sdcpp/run" "--name sdcpp-master"
+
+echo "== audio.cpp (ROCm and Vulkan) =="
+expect_var AUDIOCPP_IMG localhost/audiocpp:rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201-main
+expect_var AUDIOCPP_IMG localhost/audiocpp:rocm10.2.0-gfx1201-fork-audio.cpp-v1 GPU_TARGETS=gfx1201 AUDIOCPP_REPO=fork/audio.cpp AUDIOCPP_REF=v1
+expect_var AUDIOCPP_IMG "localhost/audiocpp:vulkan-mesa${PIN_MESA}-main" BACKEND=vulkan
+run_target audiocpp 0 GPU_TARGETS=gfx1201 AUDIOCPP_REF=deadbeef
+log_has "audiocpp rocm builds from its own Containerfile and context" "--target serve --tag localhost/audiocpp:rocm10.2.0-gfx1201-deadbeef.*--file engines/audiocpp/Containerfile.rocm engines/audiocpp$"
+log_has "audiocpp cachebust resolves a bare SHA to itself" "CACHEBUST=deadbeef"
+log_has "audiocpp rocm labels short SHA unresolved" "AUDIOCPP_COMMIT=unresolved"
+log_has "audiocpp rocm uses --pull=never" "--pull=never"
+log_has "audiocpp rocm passes default model set" "AUDIOCPP_MODEL_SET=full"
+run_target audiocpp 2 GPU_TARGETS=gfx1201 AUDIOCPP_REF=--upload-pack=x
+out_has "audiocpp rocm rejects ref starting with -" "must not start with"
+GIT_OUT="$(printf '%s\trefs/heads/main' "$sha")" \
+  run_target audiocpp 0 GPU_TARGETS=gfx1201 AUDIOCPP_REF=main
+log_has "audiocpp rocm passes resolved 40-char commit" "AUDIOCPP_COMMIT=$sha"
+run_target audiocpp 0 GPU_TARGETS=gfx1201 AUDIOCPP_REF=deadbeef 'PODMAN_BUILD_ARGS=--pull never'
+log_has "PODMAN_BUILD_ARGS reaches the audiocpp ROCm build" "--pull never --file engines/audiocpp/Containerfile.rocm"
+run_target audiocpp 0 BACKEND=vulkan AUDIOCPP_REF=$sha
+log_has "audiocpp vulkan builds its own Containerfile from its own context" "--file engines/audiocpp/Containerfile.vulkan engines/audiocpp$"
+log_has "audiocpp vulkan build base is pinned by digest" "BUILD_IMAGE=registry.fedoraproject.org/fedora:45@sha256:"
+log_has "audiocpp vulkan runtime base is pinned by digest" "RUNTIME_IMAGE=registry.fedoraproject.org/fedora-minimal:45@sha256:"
+log_has "audiocpp vulkan passes the Mesa pin" "MESA_VERSION=${PIN_MESA}"
+log_has "audiocpp vulkan records full commit" "AUDIOCPP_COMMIT=$sha"
+log_has "audiocpp vulkan passes default model set" "AUDIOCPP_MODEL_SET=full"
+if grep -q -- "rocm" "$PODMAN_LOG"; then fail "audiocpp vulkan needs no ROCm base or arg"; else pass "audiocpp vulkan needs no ROCm base or arg"; fi
+run_target audiocpp 0 BACKEND=vulkan AUDIOCPP_REF=$sha 'PODMAN_BUILD_ARGS=--pull never'
+log_has "PODMAN_BUILD_ARGS reaches the audiocpp Vulkan build" "--pull never --file engines/audiocpp/Containerfile.vulkan"
+run_target audiocpp/vulkan 0 AUDIOCPP_REF=$sha
+log_has "audiocpp/vulkan alias dispatches vulkan backend" "engines/audiocpp/Containerfile.vulkan"
+run_target audiocpp 2 BACKEND=vulkan AUDIOCPP_REF=main
+out_has "audiocpp vulkan rejects an unresolved ref" "cannot resolve AUDIOCPP_REF"
+run_target audiocpp 0 BACKEND=vulkan AUDIOCPP_REF=main ALLOW_UNRESOLVED=1
+log_has "audiocpp ALLOW_UNRESOLVED labels image unresolved" "AUDIOCPP_COMMIT=unresolved"
+run_target audiocpp 2 BACKEND=vulkan AUDIOCPP_REF=--upload-pack=x
+out_has "audiocpp rejects ref starting with -" "must not start with"
+GIT_OUT="$(printf '1111111111111111111111111111111111111111\trefs/tags/v1.0\n%s\trefs/tags/v1.0^{}' "$sha")" \
+  run_target audiocpp 0 BACKEND=vulkan AUDIOCPP_REF=v1.0
+log_has "audiocpp peels annotated tag to its commit" "AUDIOCPP_COMMIT=$sha"
+run_target audiocpp 2 BACKEND=cuda
+out_has "audiocpp rejects an unknown backend" "BACKEND must be one of"
+run_target audiocpp/run 2
+out_has "audiocpp/run requires MODEL or AUDIOCPP_CONFIG" "AUDIOCPP_CONFIG=<"
+run_target audiocpp/run 2 MODEL=m.gguf
+out_has "audiocpp/run requires AUDIOCPP_FAMILY with MODEL" "AUDIOCPP_FAMILY="
+run_target audiocpp/run 0 MODEL=m.gguf AUDIOCPP_FAMILY=ace_music 'EXTRA_ARGS=--threads 4' 'PODMAN_RUN_ARGS=--ipc host'
+log_has "audiocpp/run rocm uses shared ROCm flags" "--device /dev/kfd --device /dev/dri --group-add video --group-add render --security-opt seccomp=unconfined --security-opt label=disable"
+log_has "audiocpp/run rocm passes PODMAN_RUN_ARGS before image" "--ipc host localhost/audiocpp:rocm"
+log_has "audiocpp/run rocm sets HIP_VISIBLE_DEVICES and server args" "HIP_VISIBLE_DEVICES=0.*--backend hip --model /models/m.gguf --family ace_music --host 127.0.0.1 --port 8090 --threads 4"
+run_target audiocpp/run 0 BACKEND=vulkan MODEL=m.gguf AUDIOCPP_FAMILY=ace_music MESA_CACHE="$tmp/mesa" AUDIOCPP_IMG=registry.example/audiocpp:vk
+log_has "audiocpp/run vulkan uses render nodes only and AUDIOCPP_IMG override" "--device /dev/dri --group-add keep-groups --security-opt label=disable.*GGML_VK_VISIBLE_DEVICES=0.*registry.example/audiocpp:vk --backend vulkan --model /models/m.gguf --family ace_music"
+if grep -q -- "/dev/kfd" "$PODMAN_LOG"; then fail "audiocpp/run vulkan has no /dev/kfd"; else pass "audiocpp/run vulkan has no /dev/kfd"; fi
+run_target audiocpp/run 0 AUDIOCPP_CONFIG=server.json
+log_has "audiocpp/run supports AUDIOCPP_CONFIG without MODEL or AUDIOCPP_FAMILY" "--backend hip --config /models/server.json --host 127.0.0.1 --port 8090"
+run_target audiocpp 0 GPU_TARGETS=gfx1201 AUDIOCPP_REF=deadbeef 'AUDIOCPP_MODEL_SET=custom' 'AUDIOCPP_MODELS=ace_music;ace_step' 'AUDIOCPP_EXTRA_CMAKE_ARGS=-DGGML_HIP_NO_VMM=OFF'
+log_has "audiocpp passes custom model list preserving semicolon" "AUDIOCPP_MODEL_SET=custom.*AUDIOCPP_MODELS=ace_music;ace_step"
+log_has "audiocpp passes extra cmake args" "AUDIOCPP_EXTRA_CMAKE_ARGS=-DGGML_HIP_NO_VMM=OFF"
+run_target audiocpp/run 0 BACKEND=vulkan AUDIOCPP_CONFIG=server.json MESA_CACHE="$tmp/mesa"
+log_has "audiocpp/run vulkan supports AUDIOCPP_CONFIG" "--device /dev/dri --group-add keep-groups.*GGML_VK_VISIBLE_DEVICES=0.*--backend vulkan --config /models/server.json"
+run_target audiocpp/run 2 BACKEND=cuda MODEL=m.gguf AUDIOCPP_FAMILY=ace_music
+out_has "audiocpp/run rejects an unknown backend" "BACKEND must be one of"
+run_target audiocpp-run 0 MODEL=m.gguf AUDIOCPP_FAMILY=ace_music
+log_has "audiocpp-run is an alias of audiocpp/run" "--name audiocpp-main"
 
 echo "== Diffusers (serve and video extension) on the torch-only image =="
 expect_var DIFFUSERS_IMG "localhost/diffusers:${PIN_DIFFUSERS}-rocm10.2.0-gfx1100-gfx1150-gfx1151-gfx1201"
