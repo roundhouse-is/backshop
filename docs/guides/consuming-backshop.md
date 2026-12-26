@@ -27,6 +27,7 @@ The tag encodes the lineage and what the image was built from (see [Version Matr
 |---|---|
 | `llamacpp` | `rocm<ver>-<arch>` or `vulkan-mesa<mesa>`, the fork (if any), the ref, `-bench` if the bench variant |
 | `sdcpp` | `rocm<ver>-<arch>` or `vulkan-mesa<mesa>`, the fork (if any), and `SDCPP_REF` |
+| `audiocpp` | `rocm<ver>-<arch>` or `vulkan-mesa<mesa>`, the fork (if any), and `AUDIOCPP_REF` |
 | `vllm` / `pytorch` | `rocm<ver>-<arch>`, the fork and ref, or `-vllm0.26` |
 | `lucebox` | the source commit, the targets, the fork if any, `-bsa` if enabled |
 | `flm` | `<flm-ver>-hrx<hrx-ver>` (default) or `<flm-ver>-xrt<xrt-ver>` (`FLM_RUNTIME=xrt`) |

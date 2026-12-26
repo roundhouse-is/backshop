@@ -8,7 +8,7 @@ tags: [architecture, runtimes, llamacpp, vllm, lucebox, trade-offs]
 
 # Inference Runtimes Architecture & Trade-offs
 
-The project supports specialized runtime containers built upon the shared ROCm SDK base lineage: `llamacpp`, `sdcpp` (`stable-diffusion.cpp`), `vllm`, and `lucebox`. `llamacpp` and `sdcpp` are also built for Vulkan (Mesa RADV) outside that lineage, and `loom` (`engines/loom/`) builds HRX Loom on digest-pinned Fedora bases for AMD GPUs (via bundled `libamdf`, no ROCm SDK) and Vulkan 1.3 (Mesa RADV). `infinity` (`engines/infinity/`) and `diffusers` (`engines/diffusers/`, with a layered `-video` extension) run on the torch-only `pytorch` image, and `vllm-omni` (`engines/vllm-omni/`) layers on `vllm` with `VLLM_ROCM_USE_AITER=0`. Each runtime represents a distinct operational philosophy regarding kernel dispatch, compiler residency, dependency footprint, and concurrency.
+The project supports specialized runtime containers built upon the shared ROCm SDK base lineage: `llamacpp`, `sdcpp` (`stable-diffusion.cpp`), `audiocpp` (`audio.cpp`), `vllm`, and `lucebox`. `llamacpp`, `sdcpp`, and `audiocpp` are also built for Vulkan (Mesa RADV) outside that lineage, and `loom` (`engines/loom/`) builds HRX Loom on digest-pinned Fedora bases for AMD GPUs (via bundled `libamdf`, no ROCm SDK) and Vulkan 1.3 (Mesa RADV). `infinity` (`engines/infinity/`) and `diffusers` (`engines/diffusers/`, with a layered `-video` extension) run on the torch-only `pytorch` image, and `vllm-omni` (`engines/vllm-omni/`) layers on `vllm` with `VLLM_ROCM_USE_AITER=0`. Each runtime represents a distinct operational philosophy regarding kernel dispatch, compiler residency, dependency footprint, and concurrency.
 
 This document details the architectural mechanisms, memory characteristics, and execution trade-offs of each engine.
 
@@ -63,6 +63,14 @@ Lucebox (`Luce-Org/lucebox`, server binary `luce_server`, formerly `dflash_serve
 ### 1.6 vLLM-Omni (`engines/vllm-omni/`)
 
 `vllm-omni` layers the SHA256-pinned `vllm-omni` wheel onto backshop's ROCm `vllm` image (`make vllm`) for multimodal image, audio, and video serving (`/v1/videos*`). It inherits and reinforces `VLLM_ROCM_USE_AITER=0` and `VLLM_ROCM_USE_SKINNY_GEMM=0`, overrides `FLASH_ATTENTION_TRITON_AMD_ENABLE=FALSE` to avoid the `flash-attn` 2.8.3 / Triton 3.9.0 `bwd_prefill_onekernel` import crash (`get_flash_attn_version() == None`), and sets `MIOPEN_DEBUG_CONV_IMPLICIT_GEMM_ASM_FWD_GTC_XDLOPS_NHWC=0` for RDNA safety and deterministic bf16 convolutions. Its entrypoint is `vllm-omni serve --omni`.
+
+### 1.7 audio.cpp (`engines/audiocpp/`)
+
+`audio.cpp` (`audiocpp_server`, `audiocpp_cli`, `audiocpp_gguf`) provides native C++/ggml audio inference with zero Python runtime dependency.
+
+- **Backends**: `BACKEND=rocm` (default, `engines/audiocpp/Containerfile.rocm`) compiles HIP/hipBLASLt device code (`ENGINE_ENABLE_HIP=ON`) on `rocm-build` and ships on `rocm-runtime`, keeping upstream's `GGML_HIP_NO_VMM=ON` default (safe across mixed dGPU and iGPU `GPU_TARGETS`) and compiling in the optional `gfx1151_v1` implementation (selected at runtime with `--backend hip --backend-impl gfx1151_v1`). `BACKEND=vulkan` (`engines/audiocpp/Containerfile.vulkan`) compiles SPIR-V shaders (`ENGINE_ENABLE_VULKAN=ON`) against Koji-pinned Mesa RADV (`VK_DRIVER_FILES` locked to RADV) on `fedora-minimal:45`.
+- **Dynamic Backend Layout**: Both builds set `ENGINE_ENABLE_CPU_ALL_VARIANTS=ON` and `GGML_BACKEND_DIR=/usr/local/lib64`, installing `libggml*.so*` into `/usr/local/lib64` (registered via `/etc/ld.so.conf.d/audiocpp.conf` and `ldconfig`) so all three binaries share a single backend plugin without overriding `LD_LIBRARY_PATH` or symlinking plugins into `/usr/local/bin/`.
+- **Deployment Build**: Built with `AUDIOCPP_DEPLOYMENT_BUILD=ON` (embedding `model_specs/*.json`), `AUDIOCPP_MODEL_SET=full` by default (overridable to `core` or `custom` with `AUDIOCPP_MODELS`), and `AUDIOCPP_BUILD_NATIVE_MODEL_MANAGER=OFF`. No external adapter, `python3`, `espeak-ng`, or `ffmpeg` is bundled.
 
 ---
 

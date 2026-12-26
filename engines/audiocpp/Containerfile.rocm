@@ -1,0 +1,120 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# audio.cpp (HIP) on AMD TheRock portable SDK base.
+# Targets: build / serve. Build through `make audiocpp`.
+# Design rationale: AGENTS.md §1, §2.
+# ---------------------------------------------------------------------------
+
+ARG BUILD_IMAGE
+ARG RUNTIME_IMAGE
+ARG ROCM_PATH=/opt/rocm
+
+FROM ${BUILD_IMAGE} AS build
+ARG ROCM_PATH
+
+ARG AUDIOCPP_REPO=0xShug0/audio.cpp
+RUN repo="${AUDIOCPP_REPO}"; \
+    case "${repo}" in \
+      http://*|https://*|git@*|/*) ;; \
+      *) repo="https://github.com/${repo}.git" ;; \
+    esac; \
+    git clone "${repo}" /src/audiocpp
+
+ARG AUDIOCPP_REF=main
+ARG GPU_TARGETS
+ARG AUDIOCPP_MODEL_SET=full
+ARG AUDIOCPP_MODELS=
+ARG AUDIOCPP_EXTRA_CMAKE_ARGS=
+ENV GPU_TARGETS=${GPU_TARGETS}
+WORKDIR /src/audiocpp
+# The Makefile sets CACHEBUST to the ref's current commit, so this fetch
+# reruns only when the ref has moved.
+ARG CACHEBUST=0
+ARG AUDIOCPP_COMMIT=unresolved
+RUN case "${AUDIOCPP_REF}" in -*) echo "AUDIOCPP_REF must not start with -" >&2; exit 2 ;; esac; \
+    git fetch --tags --end-of-options origin "${AUDIOCPP_REF}" 2>/dev/null && git checkout --detach FETCH_HEAD \
+    || git checkout --end-of-options "${AUDIOCPP_REF}"
+RUN head=$(git rev-parse HEAD); echo "${head}" > /src/AUDIOCPP_SHA; cat /src/AUDIOCPP_SHA; \
+    if [ "${AUDIOCPP_COMMIT}" != unresolved ] && [ "${head}" != "${AUDIOCPP_COMMIT}" ]; then \
+      echo "checked out ${head}, but ${AUDIOCPP_REF} resolved to ${AUDIOCPP_COMMIT}: rebuild" >&2; exit 1; \
+    fi; \
+    git submodule update --init --recursive --depth 1
+
+RUN --mount=type=cache,target=/ccache,sharing=locked \
+    HIPCXX="${ROCM_PATH}/bin/amdclang++" HIP_PATH="${ROCM_PATH}" \
+    cmake -S . -B build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DAUDIOCPP_MODEL_SET="${AUDIOCPP_MODEL_SET}" \
+      -DAUDIOCPP_MODELS="${AUDIOCPP_MODELS}" \
+      -DAUDIOCPP_DEPLOYMENT_BUILD=ON \
+      -DAUDIOCPP_BUILD_NATIVE_MODEL_MANAGER=OFF \
+      -DAUDIOCPP_VERSION="${AUDIOCPP_REF}" \
+      -DENGINE_ENABLE_CPU_ALL_VARIANTS=ON \
+      -DGGML_BACKEND_DIR=/usr/local/lib64 \
+      -DENGINE_ENABLE_CUDA=OFF \
+      -DENGINE_ENABLE_HIP=ON \
+      -DENGINE_ENABLE_VULKAN=OFF \
+      -DENGINE_ENABLE_OPENMP=ON \
+      -DENGINE_BUILD_EXAMPLES=OFF \
+      -DENGINE_BUILD_TESTS=OFF \
+      -DCMAKE_C_COMPILER="${ROCM_PATH}/llvm/bin/clang" \
+      -DCMAKE_CXX_COMPILER="${ROCM_PATH}/llvm/bin/clang++" \
+      -DCMAKE_HIP_COMPILER="${ROCM_PATH}/llvm/bin/clang++" \
+      -DAMDGPU_TARGETS="${GPU_TARGETS}" \
+      -DGPU_TARGETS="${GPU_TARGETS}" \
+      -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+      -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+      -DCMAKE_HIP_COMPILER_LAUNCHER=ccache \
+      ${AUDIOCPP_EXTRA_CMAKE_ARGS} \
+    && cmake --build build --config Release -j"$(nproc)" \
+      --target audiocpp_server audiocpp_cli audiocpp_gguf \
+    && ccache --show-stats
+
+RUN set -e; \
+    mkdir -p /out/bin /out/lib64; \
+    cp build/bin/audiocpp_server build/bin/audiocpp_cli build/bin/audiocpp_gguf /out/bin/; \
+    find build -path '*/CMakeFiles/*' -prune -o \( -type f -o -type l \) -name '*.so*' -print \
+      | while IFS= read -r f; do \
+          base=$(basename "$f"); \
+          if [ -e "/out/lib64/$base" ] || [ -L "/out/lib64/$base" ]; then \
+            echo "duplicate shared library basename: $base ($f)" >&2; exit 1; \
+          fi; \
+          cp -P "$f" /out/lib64/; \
+        done; \
+    test -f /out/lib64/libggml-hip.so; \
+    ls /out/lib64/libggml-cpu-*.so >/dev/null; \
+    echo "== audiocpp_server NEEDED (ROCm) =="; \
+    ldd build/bin/audiocpp_server | awk '/=>/{print $1" => "$3}' | sort
+
+FROM ${RUNTIME_IMAGE} AS serve
+COPY --from=build /out/bin/ /usr/local/bin/
+COPY --from=build /out/lib64/ /usr/local/lib64/
+COPY --from=build /src/AUDIOCPP_SHA /etc/audiocpp-build-sha
+RUN set -e; \
+    printf '%s\n' /usr/local/lib64 > /etc/ld.so.conf.d/audiocpp.conf; \
+    ldconfig; \
+    if find /usr/local/lib64 -xtype l | grep -q .; then \
+      echo "broken symlink(s) in /usr/local/lib64:" >&2; \
+      find /usr/local/lib64 -xtype l >&2; \
+      exit 1; \
+    fi; \
+    for f in /usr/local/bin/audiocpp_server /usr/local/bin/audiocpp_cli /usr/local/bin/audiocpp_gguf /usr/local/lib64/*.so*; do \
+      [ -f "$f" ] && [ ! -L "$f" ] || continue; \
+      out=$(ldd "$f"); \
+      if printf '%s\n' "$out" | grep -q 'not found'; then \
+        echo "missing shared library in $f:" >&2; \
+        printf '%s\n' "$out" | grep 'not found' >&2; \
+        exit 1; \
+      fi; \
+    done
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/audiocpp_server"]
+CMD ["--help"]
+ARG AUDIOCPP_REF=main
+ARG AUDIOCPP_COMMIT=unresolved
+LABEL org.opencontainers.image.title="audiocpp" \
+      org.opencontainers.image.description="audio.cpp (HIP, ROCm SDK): serve" \
+      org.opencontainers.image.version="${AUDIOCPP_REF}" \
+      org.opencontainers.image.revision="${AUDIOCPP_COMMIT}" \
+      io.backshop.engine="audiocpp" \
+      io.backshop.backend="rocm"

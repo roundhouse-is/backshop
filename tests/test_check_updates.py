@@ -131,9 +131,11 @@ class TestCheckUpdates(unittest.TestCase):
         pins = _base_pins()
         llama_head = "1" * 40
         sd_head = "2" * 40
+        audio_head = "3" * 40
         responses: dict[str, cu.HttpResponse | Exception] = {
             "https://api.github.com/repos/ggml-org/llama.cpp/commits/master": json_resp({"sha": llama_head}),
             "https://api.github.com/repos/leejet/stable-diffusion.cpp/commits/master": json_resp({"sha": sd_head}),
+            "https://api.github.com/repos/0xShug0/audio.cpp/commits/main": json_resp({"sha": audio_head}),
         }
         # llamacpp ROCm: fresh; llamacpp Vulkan: stale
         responses.update(_ghcr_manifest_pair("llamacpp", f"rocm10.2.0-{pins['ARCH_TAG']}-master", llama_head))
@@ -141,6 +143,9 @@ class TestCheckUpdates(unittest.TestCase):
         # sdcpp ROCm: unresolved; sdcpp Vulkan: missing label
         responses.update(_ghcr_manifest_pair("sdcpp", f"rocm10.2.0-{pins['ARCH_TAG']}-master", "unresolved"))
         responses.update(_ghcr_manifest_pair("sdcpp", "vulkan-mesa26.3.2-2.fc45-master", None))
+        # audiocpp ROCm: fresh; audiocpp Vulkan: stale
+        responses.update(_ghcr_manifest_pair("audiocpp", f"rocm10.2.0-{pins['ARCH_TAG']}-main", audio_head))
+        responses.update(_ghcr_manifest_pair("audiocpp", "vulkan-mesa26.3.2-2.fc45-main", "8" * 40))
 
         items = cu.check_tier1(pins, "roundhouse-is", FakeHttpClient(responses))
         by_engine = {i["engine"]: i for i in items}
@@ -148,6 +153,8 @@ class TestCheckUpdates(unittest.TestCase):
         self.assertTrue(by_engine["llamacpp-vulkan"]["stale"])
         self.assertTrue(by_engine["sdcpp"]["stale"])
         self.assertTrue(by_engine["sdcpp-vulkan"]["stale"])
+        self.assertFalse(by_engine["audiocpp"]["stale"])
+        self.assertTrue(by_engine["audiocpp-vulkan"]["stale"])
 
     def test_mesa_signed_numeric_order_and_rejections(self) -> None:
         koji = "https://kojipkgs.fedoraproject.org/packages/mesa"
@@ -595,11 +602,11 @@ class TestCheckUpdates(unittest.TestCase):
 
     def test_affected_engines_mapping_and_git_comment_only(self) -> None:
         base = {"MESA_VERSION": "26.3.2-2.fc45", "LUCEBOX_REF": "a" * 40, "FEDORA_RUNTIME_BASE": "x"}
-        self.assertEqual(cu.affected_engines(base, {**base, "MESA_VERSION": "26.3.3-1.fc45"}), "llamacpp-vulkan sdcpp-vulkan loom-vulkan")
+        self.assertEqual(cu.affected_engines(base, {**base, "MESA_VERSION": "26.3.3-1.fc45"}), "llamacpp-vulkan sdcpp-vulkan audiocpp-vulkan loom-vulkan")
         self.assertEqual(cu.affected_engines(base, {**base, "LUCEBOX_REF": "b" * 40}), "lucebox")
         self.assertEqual(
             cu.affected_engines(base, {**base, "MESA_VERSION": "26.3.3-1.fc45", "LUCEBOX_REF": "b" * 40}),
-            "llamacpp-vulkan sdcpp-vulkan lucebox loom-vulkan",
+            "llamacpp-vulkan sdcpp-vulkan audiocpp-vulkan lucebox loom-vulkan",
         )
         self.assertEqual(cu.affected_engines(base, {**base, "FEDORA_RUNTIME_BASE": "y"}), "all")
         self.assertEqual(cu.affected_engines(base, dict(base)), "")
@@ -833,11 +840,14 @@ class TestCheckUpdates(unittest.TestCase):
         t1_responses: dict[str, cu.HttpResponse | Exception] = {
             "https://api.github.com/repos/ggml-org/llama.cpp/commits/master": json_resp({"sha": llama_head}),
             "https://api.github.com/repos/leejet/stable-diffusion.cpp/commits/master": json_resp({"sha": "2" * 40}),
+            "https://api.github.com/repos/0xShug0/audio.cpp/commits/main": json_resp({"sha": "3" * 40}),
         }
         t1_responses.update(_ghcr_manifest_pair("llamacpp", f"rocm{pins['ROCM_VERSION']}-{pins['ARCH_TAG']}-master", llama_head))
         t1_responses.update(_ghcr_manifest_pair("llamacpp", f"vulkan-mesa{pins['MESA_VERSION']}-master", "0" * 40))
         t1_responses.update(_ghcr_manifest_pair("sdcpp", f"rocm{pins['ROCM_VERSION']}-{pins['ARCH_TAG']}-master", "2" * 40))
         t1_responses.update(_ghcr_manifest_pair("sdcpp", f"vulkan-mesa{pins['MESA_VERSION']}-master", "2" * 40))
+        t1_responses.update(_ghcr_manifest_pair("audiocpp", f"rocm{pins['ROCM_VERSION']}-{pins['ARCH_TAG']}-main", "3" * 40))
+        t1_responses.update(_ghcr_manifest_pair("audiocpp", f"vulkan-mesa{pins['MESA_VERSION']}-main", "3" * 40))
 
         with tempfile.TemporaryDirectory() as td:
             gh_out = Path(td) / "github_output"

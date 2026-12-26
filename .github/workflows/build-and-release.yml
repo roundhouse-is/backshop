@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       engine:
-        description: 'Serving engine to build (llamacpp, llamacpp-vulkan, sdcpp, sdcpp-vulkan, flm, flm-xrt, vllm, vllm-omni, pytorch, infinity, diffusers, diffusers-video, lucebox, loom, loom-vulkan, or all)'
+        description: 'Serving engine to build (llamacpp, llamacpp-vulkan, sdcpp, sdcpp-vulkan, audiocpp, audiocpp-vulkan, flm, flm-xrt, vllm, vllm-omni, pytorch, infinity, diffusers, diffusers-video, lucebox, loom, loom-vulkan, or all)'
         required: true
         default: 'llamacpp'
         type: choice
@@ -13,6 +13,8 @@ on:
           - llamacpp-vulkan
           - sdcpp
           - sdcpp-vulkan
+          - audiocpp
+          - audiocpp-vulkan
           - flm
           - flm-xrt
           - vllm
@@ -38,7 +40,7 @@ on:
         required: false
         default: ''
       mesa_version:
-        description: 'Mesa build for llamacpp-vulkan, sdcpp-vulkan, and loom-vulkan, e.g. 26.3.2-2.fc45 (empty: versions/common.mk default)'
+        description: 'Mesa build for llamacpp-vulkan, sdcpp-vulkan, audiocpp-vulkan, and loom-vulkan, e.g. 26.3.2-2.fc45 (empty: versions/common.mk default)'
         required: false
         default: ''
       flm_version:
@@ -196,7 +198,7 @@ jobs:
           [ -z "$XRT_VERSION_IN" ] || valid xrt_version "$XRT_VERSION_IN" '[0-9]+(\.[0-9]+)+-[0-9]+\.fc[0-9]+'
 
           case "$ENGINE_IN" in
-            all) engines="llamacpp llamacpp-vulkan sdcpp sdcpp-vulkan flm flm-xrt pytorch infinity diffusers diffusers-video vllm vllm-omni lucebox loom loom-vulkan" ;;
+            all) engines="llamacpp llamacpp-vulkan sdcpp sdcpp-vulkan audiocpp audiocpp-vulkan flm flm-xrt pytorch infinity diffusers diffusers-video vllm vllm-omni lucebox loom loom-vulkan" ;;
             *) engines="$ENGINE_IN" ;;
           esac
 
@@ -212,7 +214,7 @@ jobs:
 
           for e in $engines; do
             case "$e" in
-              llamacpp|sdcpp|lucebox)
+              llamacpp|sdcpp|audiocpp|lucebox)
                 needs_rocm=true
                 rocm+=("$e")
                 ;;
@@ -243,7 +245,7 @@ jobs:
                 build_diffusers=true
                 build_diffusers_video=true
                 ;;
-              llamacpp-vulkan|sdcpp-vulkan|flm|flm-xrt|loom|loom-vulkan)
+              llamacpp-vulkan|sdcpp-vulkan|audiocpp-vulkan|flm|flm-xrt|loom|loom-vulkan)
                 non_rocm+=("$e")
                 ;;
               *) echo "unknown engine: $e"; exit 1 ;;
@@ -291,7 +293,7 @@ jobs:
           if [ "$needs_rocm" = "true" ]; then
             stack+=("ROCm ${rocm_ver}")
           fi
-          case " $engines " in *" llamacpp-vulkan "*|*" sdcpp-vulkan "*|*" loom-vulkan "*)
+          case " $engines " in *" llamacpp-vulkan "*|*" sdcpp-vulkan "*|*" audiocpp-vulkan "*|*" loom-vulkan "*)
             stack+=("Mesa ${mesa}")
             ;;
           esac
@@ -311,13 +313,19 @@ jobs:
             tag="backshop-${release_date}"
             release_name="backshop ${release_date} (${joined//,/, })"
           else
-            tag="${ENGINE_IN// /-}-$(echo "$SOURCE_REF_IN" | tr '/' '-')"
+            tag_ref=$(echo "$SOURCE_REF_IN" | tr '/' '-')
+            case "$ENGINE_IN" in
+              audiocpp|audiocpp-vulkan|"audiocpp audiocpp-vulkan"|"audiocpp-vulkan audiocpp")
+                tag_ref="main"
+                ;;
+            esac
+            tag="${ENGINE_IN// /-}-${tag_ref}"
             [ "$needs_rocm" = "true" ] && tag="${tag}-rocm${rocm_ver}-${arch}"
-            case " $engines " in *" llamacpp-vulkan "*|*" sdcpp-vulkan "*|*" loom-vulkan "*) tag="${tag}-mesa${mesa}" ;; esac
+            case " $engines " in *" llamacpp-vulkan "*|*" sdcpp-vulkan "*|*" audiocpp-vulkan "*|*" loom-vulkan "*) tag="${tag}-mesa${mesa}" ;; esac
             case " $engines " in *" flm "*|*" flm-xrt "*) tag="${tag}-flm${flm}" ;; esac
             case " $engines " in *" flm "*) tag="${tag}-hrx${hrx}" ;; esac
             case " $engines " in *" flm-xrt "*) tag="${tag}-xrt${xrt}" ;; esac
-            release_name="${ENGINE_IN} ${SOURCE_REF_IN} (${joined//,/, })"
+            release_name="${ENGINE_IN} ${tag_ref} (${joined//,/, })"
           fi
           owner=$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
 
@@ -468,6 +476,7 @@ jobs:
               make llamacpp BACKEND=vulkan REF="$SOURCE_REF" VARIANT=video SBOM=1
               ;;
             sdcpp-vulkan) make sdcpp BACKEND=vulkan SBOM=1 ;;
+            audiocpp-vulkan) make audiocpp BACKEND=vulkan SBOM=1 ;;
             flm)          make flm SBOM=1 ;;
             flm-xrt)      make flm/xrt SBOM=1 ;;
             loom)
@@ -575,6 +584,7 @@ jobs:
               make portable-tarball REF="$SOURCE_REF" VARIANT=bench
               ;;
             sdcpp)   make sdcpp SBOM=1 ;;
+            audiocpp) make audiocpp SBOM=1 ;;
             pytorch)
               make pytorch SBOM=1
               if [ "$BUILD_INFINITY" = "true" ]; then
@@ -684,12 +694,17 @@ jobs:
             echo "Automated build for **${ENGINES}**."
             echo
             echo "- **Engines**: \`${ENGINES}\`"
-            echo "- **llama.cpp source reference**: \`${SOURCE_REF}\`"
+            case "$ENGINES" in
+              audiocpp|audiocpp-vulkan|"audiocpp audiocpp-vulkan"|"audiocpp-vulkan audiocpp")
+                echo "- **audio.cpp source reference**: \`main\`" ;;
+              *)
+                echo "- **llama.cpp source reference**: \`${SOURCE_REF}\`" ;;
+            esac
             if [ "$NEEDS_ROCM" = "true" ]; then
               echo "- **ROCm SDK version**: \`${ROCM_VER}\`"
               echo "- **GPU architectures**: \`${TARGETS}\`"
             fi
-            case " $ENGINES " in *" llamacpp-vulkan "*|*" sdcpp-vulkan "*|*" loom-vulkan "*)
+            case " $ENGINES " in *" llamacpp-vulkan "*|*" sdcpp-vulkan "*|*" audiocpp-vulkan "*|*" loom-vulkan "*)
               echo "- **Mesa (Vulkan, RADV)**: \`${MESA_VER}\`" ;; esac
             case " $ENGINES " in *" flm "*)
               echo "- **FastFlowLM (XDNA2 NPU, hrx, build only)**: \`${FLM_VER}\`, hrx \`${HRX_VER}\`" ;; esac

@@ -2,7 +2,7 @@
 """Check upstream dependencies across backshop's three update tiers.
 
 Tiers:
-  1  Floating master engines (llamacpp, sdcpp on ROCm and Vulkan) vs GHCR labels
+  1  Floating master/main engines (llamacpp, sdcpp, audiocpp on ROCm and Vulkan) vs GHCR labels
   2  Independent pins (Fedora digests, signed Koji Mesa, Copr NPU, PyPI wheels,
      and LUCEBOX_REF)
   3  Coupled stack (ROCm SDK, torch/torchvision/torchaudio, vLLM, AMD wheels,
@@ -50,6 +50,8 @@ CANONICAL_ENGINES = [
     "llamacpp-vulkan",
     "sdcpp",
     "sdcpp-vulkan",
+    "audiocpp",
+    "audiocpp-vulkan",
     "flm",
     "flm-xrt",
     "pytorch",
@@ -68,6 +70,8 @@ TIER1_SPECS = [
     ("llamacpp-vulkan", "ggml-org/llama.cpp", "master", "llamacpp", "vulkan"),
     ("sdcpp", "leejet/stable-diffusion.cpp", "master", "sdcpp", "rocm"),
     ("sdcpp-vulkan", "leejet/stable-diffusion.cpp", "master", "sdcpp", "vulkan"),
+    ("audiocpp", "0xShug0/audio.cpp", "main", "audiocpp", "rocm"),
+    ("audiocpp-vulkan", "0xShug0/audio.cpp", "main", "audiocpp", "vulkan"),
 ]
 
 AFFECTED_MAP: dict[str, list[str] | str] = {
@@ -79,14 +83,15 @@ AFFECTED_MAP: dict[str, list[str] | str] = {
     "FEDORA_BUILD_BASE": [
         "llamacpp-vulkan",
         "sdcpp-vulkan",
+        "audiocpp-vulkan",
         "flm",
         "flm-xrt",
         "loom",
         "loom-vulkan",
     ],
-    "MESA_VERSION": ["llamacpp-vulkan", "sdcpp-vulkan", "loom-vulkan"],
-    "MESA_KOJI": ["llamacpp-vulkan", "sdcpp-vulkan", "loom-vulkan"],
-    "MESA_SIGNING_KEY": ["llamacpp-vulkan", "sdcpp-vulkan", "loom-vulkan"],
+    "MESA_VERSION": ["llamacpp-vulkan", "sdcpp-vulkan", "audiocpp-vulkan", "loom-vulkan"],
+    "MESA_KOJI": ["llamacpp-vulkan", "sdcpp-vulkan", "audiocpp-vulkan", "loom-vulkan"],
+    "MESA_SIGNING_KEY": ["llamacpp-vulkan", "sdcpp-vulkan", "audiocpp-vulkan", "loom-vulkan"],
     "COPR_URL": ["flm", "flm-xrt"],
     "COPR_KEY_URL": ["flm", "flm-xrt"],
     "COPR_KEY_FPR": ["flm", "flm-xrt"],
@@ -1376,7 +1381,7 @@ def apply_tier2(repo_root: Path, plan: dict[str, Any]) -> list[str]:
 def render_summary(result: dict[str, Any]) -> str:
     lines = ["## Backshop Update Check", ""]
     if "tier1" in result:
-        lines.extend(["### Tier 1: Floating `master` Engines", ""])
+        lines.extend(["### Tier 1: Floating `master`/`main` Engines", ""])
         lines.append("| Engine | Published Revision | Upstream HEAD | Status |")
         lines.append("|---|---|---|---|")
         for item in result["tier1"]:

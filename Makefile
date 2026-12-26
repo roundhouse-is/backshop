@@ -45,6 +45,7 @@ include engines/infinity/infinity.mk
 include engines/diffusers/diffusers.mk
 include engines/vllm-omni/vllm-omni.mk
 include engines/sdcpp/sdcpp.mk
+include engines/audiocpp/audiocpp.mk
 
 # Benchmarks span engines, so they are not an engine's file.
 include mk/bench.mk
