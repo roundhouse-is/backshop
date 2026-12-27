@@ -46,7 +46,7 @@ A gitignored `local.mk` in the repository root is read before `versions/` when i
 | `AB_BENCH_ARGS` | `-p 512 -n 128 -d 0,4096,16384 -r 3` | `bench/ab` | The other `llama-bench` arguments, identical for both backends. |
 | `AB_COOLDOWN`, `AB_DIR` | `10`, `bench-results` | `bench/ab` | Seconds between the runs; output root (git-ignored). |
 | `VK_DEVICE` | `DEVICE` | `bench/ab` | `GGML_VK_VISIBLE_DEVICES` for the Vulkan run (`DEVICE` is the HIP index). |
-| `VARIANT` | `serve` | `llamacpp`, `vllm`, `diffusers`, `loom` | Shared variant selector. For `llamacpp`: `serve` builds the serve stage; `bench` adds `llama-bench` and `llama-batched-bench` (`LLAMA_BENCH_TARGETS`) with `-bench`; `video` layers `ffmpeg-free` onto `serve` with `-video`. It does not enable `LLAMA_BUILD_EXAMPLES`. Also feeds `VLLM_VARIANT`, `DIFFUSERS_VARIANT`, and `LOOM_VARIANT`. |
+| `VARIANT` | `serve` | `llamacpp`, `vllm`, `diffusers`, `loom` | Shared variant selector. For `llamacpp`: `serve` builds the serve stage; `bench` adds `llama-batched-bench` (`LLAMA_BENCH_TARGETS`) with `-bench`; `video` layers `ffmpeg-free` onto `serve` with `-video`. It does not enable `LLAMA_BUILD_EXAMPLES`. Also feeds `VLLM_VARIANT`, `DIFFUSERS_VARIANT`, and `LOOM_VARIANT`. |
 | `REF` | `master` | `llamacpp` | Branch, tag, PR ref (for example `pull/123/head`), or commit SHA of the llama.cpp source. |
 | `LLAMACPP_REPO` | `ggml-org/llama.cpp` | `llamacpp` | Repository as `owner/repo` or any git URL. |
 | `SDCPP_REPO` / `SDCPP_REF` | `leejet/stable-diffusion.cpp` / `master` | `sdcpp`, `sdcpp/run` | Repository (`owner/repo` or any git URL) and commit SHA, tag or branch of `stable-diffusion.cpp`. Non-default repositories include a `<owner>-<repo>` slug before the ref. |
@@ -100,7 +100,7 @@ A gitignored `local.mk` in the repository root is read before `versions/` when i
 | `LLAMACPP_REPO`, `LLAMACPP_REF` | `llamacpp`, `llamacpp-vulkan` | Source repository and ref. |
 | `LLAMA_BUILD_EXAMPLES` | `llamacpp` | Make variable, default `OFF`. `ON` builds and ships every llama.cpp tool and example (several GB: each binary is statically linked with the full GPU device code). |
 | `LLAMA_EXTRA_TARGETS` | `llamacpp` | Extra CMake targets; the Makefile sets it to `LLAMA_BENCH_TARGETS` when `VARIANT=bench`. |
-| `LLAMA_BENCH_TARGETS` | `llamacpp` | Make variable, default `llama-bench llama-batched-bench`. Overridable because older refs and forks keep `llama-batched-bench` under `examples/`. |
+| `LLAMA_BENCH_TARGETS` | `llamacpp` | Make variable, default `llama-batched-bench`. Overridable because older refs and forks keep `llama-batched-bench` under `examples/`. |
 | `LLAMA_EXTRA_CMAKE_ARGS` | `llamacpp` | Extra CMake options (for example from a recipe). |
 | `CACHEBUST` | `llamacpp`, `llamacpp-vulkan`, `lucebox`, `vllm` source builds | The Makefile sets it to the ref's current commit (`git ls-remote` on the host, run with `GIT_TERMINAL_PROMPT=0` and a 20 s timeout), so the source-fetch layer reruns only when the ref moved. A bare SHA is used as-is. |
 | `LUCEBOX_REPO`, `LUCEBOX_REF`, `ENABLE_BSA`, `PATCH_SCRIPT` | `lucebox` | Lucebox source and BSA switch. `PATCH_SCRIPT` is the patch script as a path inside the engine's build context: `patches/lucebox.patch.sh`, which is `engines/lucebox/patches/lucebox.patch.sh` on disk. |
@@ -137,7 +137,7 @@ A gitignored `local.mk` in the repository root is read before `versions/` when i
 | `diffusers` (`serve`, `video`) | Inherits `pytorch` values plus `DO_NOT_TRACK=1`, `HF_HUB_DISABLE_TELEMETRY=1`. Entrypoint `/usr/local/bin/rh-diffusers-serve`, port 8080. |
 | `lucebox` | Inherits the `rocm-runtime` values. |
 
-The `llamacpp` serve image (both backends) ships `llama-server`, `llama-cli`, `llama-quantize`, and `llama-perplexity`. The bench image adds `llama-bench` and `llama-batched-bench`; `LLAMA_BUILD_EXAMPLES=ON` adds every other tool and example.
+The `llamacpp` serve image (both backends) ships `llama-server`, `llama-cli`, `llama-quantize`, `llama-perplexity`, and `llama-bench`. The bench image adds `llama-batched-bench`; `LLAMA_BUILD_EXAMPLES=ON` adds every other tool and example.
 
 The variables in the tables below are run-time options passed with `-e`; none of them are baked into an image except where a row says so.
 

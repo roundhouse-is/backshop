@@ -20,7 +20,7 @@ This document details the architectural mechanisms, memory characteristics, and 
 
 `llama.cpp` is a pure Ahead-Of-Time (AOT) compiled C++ inference engine optimized for deterministic latency, lightweight deployment, and quantized model execution (GGUF).
 
-- **Execution Model**: Pure native binary (`llama-server`, `llama-cli`, `llama-quantize`, `llama-perplexity`; the `bench` variant adds `llama-bench` and `llama-batched-bench`, and the `video` variant adds `ffmpeg-free`) with zero Python runtime dependency.
+- **Execution Model**: Pure native binary (`llama-server`, `llama-cli`, `llama-quantize`, `llama-perplexity`, `llama-bench`; the `bench` variant adds `llama-batched-bench`, and the `video` variant adds `ffmpeg-free`) with zero Python runtime dependency.
 - **Backends**: built for ROCm (HIP, below) by default, or for Vulkan through Mesa RADV with `BACKEND=vulkan` (`engines/llamacpp/Containerfile.vulkan`, no ROCm in the image). The Vulkan backend compiles SPIR-V shaders that the driver turns into GPU code at run time, so one image serves every RDNA generation. See [Backend Build Graph: ROCm, Vulkan and the NPU](backends.md).
 - **Kernel Dispatch**: Matrix multiplications and attention operations are dispatched via the GGML HIP backend (`GGML_HIP=ON`). Kernel source code is compiled directly into GPU machine code for specified architectures (`GPU_TARGETS`) during the container build stage using `amdclang++`.
 - **Compiler Residency**: No host compiler (`gcc`, `clang`) or development headers are present in the final serving image (`serve` stage). The binary links dynamically against `rocm-runtime` (`libamdhip64.so`, `libamd_comgr.so`, `rocBLAS`, `hipBLASLt`).

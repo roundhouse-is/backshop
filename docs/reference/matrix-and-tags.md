@@ -63,7 +63,7 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 | `-import` | `VARIANT=import` (`make loom/import`): adds Python and `hrx-loom[hf]` (`loom-fetch`) to the minimal native Loom `serve` image | `-import` |
 | `<fork-owner>-<fork-repo>` | `owner/repo` path of a non-default fork repository (shorthand or any git URL), for llama.cpp, vLLM and lucebox | `charlie12345-ROCmFPX`, `me-lucebox` |
 | `<ref>` | Branch, tag, PR ref or commit SHA | `master`, `b4821`, `4c91581ed3935a4f74262c09a98bcc319044e7a9` |
-| `-bench` | `VARIANT=bench`: serve binaries plus `llama-bench` and `llama-batched-bench` | `-bench` |
+| `-bench` | `VARIANT=bench`: serve binaries plus `llama-batched-bench` | `-bench` |
 | `-vllm0.26` | `VLLM_VERSION=0.26` source build of `v0.26.0` | `-vllm0.26` |
 | `-bsa` | `LUCEBOX_ENABLE_BSA=ON` | `-bsa` |
 

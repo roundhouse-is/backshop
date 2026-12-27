@@ -51,7 +51,7 @@ flowchart TD
 | **Driver pin** | `ROCM_VERSION` | `MESA_VERSION`, one signed Koji build |
 | **Device nodes** | `/dev/kfd` and `/dev/dri` | `/dev/dri` only, with `--group-add keep-groups` (needs crun) |
 | **Device selection** | `HIP_VISIBLE_DEVICES` | `GGML_VK_VISIBLE_DEVICES` |
-| **Binaries** | serve: `llama-server`, `llama-cli`, `llama-quantize`, `llama-perplexity`; bench adds `llama-bench`, `llama-batched-bench` | the same |
+| **Binaries** | serve: `llama-server`, `llama-cli`, `llama-quantize`, `llama-perplexity`, `llama-bench`; bench adds `llama-batched-bench` | the same |
 | **Image size** | 1.18 GB (gfx1150 serve) | 1.08 GB (bench, b11515, Mesa 26.2.3); most of it is Mesa's LLVM dependency |
 | **Portable tarball** | yes (`make portable-tarball`) | no: the driver is the host's Mesa, not a bundled closure |
 

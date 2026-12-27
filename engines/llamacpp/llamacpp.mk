@@ -16,9 +16,9 @@ LLAMACPP_FORK_TAG  := $(if $(filter-out ggml-org/llama.cpp,$(LLAMACPP_FORK_NAME)
 
 LLAMA_EXTRA_CMAKE_ARGS ?=
 # Binaries are statically linked, so each one carries the full GPU device
-# code: bench adds only the benchmark tools. LLAMA_BUILD_EXAMPLES=ON builds
-# every tool and example (several GB).
-LLAMA_BENCH_TARGETS    ?= llama-bench llama-batched-bench
+# code: serve ships llama-bench, and bench adds llama-batched-bench.
+# LLAMA_BUILD_EXAMPLES=ON builds every tool and example (several GB).
+LLAMA_BENCH_TARGETS    ?= llama-batched-bench
 LLAMA_BUILD_EXAMPLES   ?= OFF
 IMG            ?= $(IMAGE_REGISTRY)/llamacpp:$(BACKEND_TAG)$(LLAMACPP_FORK_TAG)-$(REF_TAG)$(VARIANT_TAG)
 # --- portable tarball extraction ---------------------------------------------
@@ -104,7 +104,7 @@ _llamacpp-vulkan:
 _llamacpp-%:
 	@printf 'BACKEND must be one of: %s (got %s)\n' '$(BACKENDS)' '$*'; exit 2
 
-llamacpp/bench: ## Build llama.cpp bench variant (serve + llama-bench, llama-batched-bench): REF=<ref> [BACKEND=rocm|vulkan LLAMA_BUILD_EXAMPLES=ON]
+llamacpp/bench: ## Build llama.cpp bench variant (serve + llama-batched-bench): REF=<ref> [BACKEND=rocm|vulkan LLAMA_BUILD_EXAMPLES=ON]
 	@$(MAKE) --no-print-directory llamacpp VARIANT=bench REF=$(REF) GPU_TARGETS='$(GPU_TARGETS)' SBOM=$(SBOM)
 llamacpp-bench: llamacpp/bench
 

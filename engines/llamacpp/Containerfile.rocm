@@ -59,7 +59,7 @@ RUN --mount=type=cache,target=/ccache,sharing=locked \
          cmake --build build --config Release -j"$(nproc)"; \
        else \
          cmake --build build --config Release -j"$(nproc)" \
-           --target llama-server llama-cli llama-perplexity llama-quantize ${LLAMA_EXTRA_TARGETS}; \
+           --target llama-server llama-cli llama-perplexity llama-quantize llama-bench ${LLAMA_EXTRA_TARGETS}; \
        fi \
     && ccache --show-stats
 
@@ -71,9 +71,10 @@ COPY --from=build /src/llama.cpp/build/bin/llama-server /usr/local/bin/llama-ser
 COPY --from=build /src/llama.cpp/build/bin/llama-cli /usr/local/bin/llama-cli
 COPY --from=build /src/llama.cpp/build/bin/llama-quantize /usr/local/bin/llama-quantize
 COPY --from=build /src/llama.cpp/build/bin/llama-perplexity /usr/local/bin/llama-perplexity
+COPY --from=build /src/llama.cpp/build/bin/llama-bench /usr/local/bin/llama-bench
 COPY --from=build /src/LLAMACPP_SHA /etc/llamacpp-build-sha
 RUN ldconfig \
-    && out="$(ldd /usr/local/bin/llama-server)" \
+    && out="$(ldd /usr/local/bin/llama-server /usr/local/bin/llama-bench)" \
     && ! printf '%s\n' "$out" | grep -q 'not found'
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/llama-server"]
@@ -86,7 +87,7 @@ LABEL org.opencontainers.image.title="llamacpp" \
 FROM serve AS bench
 COPY --from=build /src/llama.cpp/build/bin/ /usr/local/bin/
 LABEL org.opencontainers.image.title="llamacpp-bench" \
-      org.opencontainers.image.description="llama.cpp (HIP, ROCm SDK): bench (serve + llama-bench, llama-batched-bench)"
+      org.opencontainers.image.description="llama.cpp (HIP, ROCm SDK): bench (serve + llama-batched-bench)"
 
 FROM serve AS video
 RUN --mount=type=cache,target=/var/cache/dnf,sharing=locked \

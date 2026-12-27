@@ -194,7 +194,7 @@ echo "== llama.cpp =="
 sha=3d65c90d04d337e88f2b1f7f0061f40a5324e662
 run_target llamacpp 0 GPU_TARGETS=gfx1201 REF=deadbeef
 log_has "serve builds no examples" "LLAMA_BUILD_EXAMPLES=OFF"
-log_has "serve builds no bench tools" "LLAMA_EXTRA_TARGETS= "
+log_has "serve passes no extra targets" "LLAMA_EXTRA_TARGETS= "
 log_has "cachebust resolves a bare SHA to itself" "CACHEBUST=deadbeef"
 log_has "rocm llamacpp labels short SHA unresolved" "LLAMACPP_COMMIT=unresolved"
 log_has "rocm llamacpp uses --pull=never" "--pull=never"
@@ -204,7 +204,7 @@ GIT_OUT="$(printf '%s\trefs/heads/master' "$sha")" \
   run_target llamacpp 0 GPU_TARGETS=gfx1201 REF=master
 log_has "rocm llamacpp passes resolved 40-char commit" "LLAMACPP_COMMIT=$sha"
 run_target llamacpp 0 GPU_TARGETS=gfx1201 REF=deadbeef VARIANT=bench
-log_has "bench adds the benchmark tools" "LLAMA_EXTRA_TARGETS=llama-bench llama-batched-bench"
+log_has "bench adds the benchmark tools" "LLAMA_EXTRA_TARGETS=llama-batched-bench"
 run_target llamacpp 0 GPU_TARGETS=gfx1201 REF=deadbeef VARIANT=bench LLAMA_BUILD_EXAMPLES=ON
 log_has "every tool and example on request" "LLAMA_BUILD_EXAMPLES=ON"
 log_has "bench image tag" "llamacpp:rocm10.2.0-gfx1201-deadbeef-bench"
@@ -212,7 +212,7 @@ expect_var IMG localhost/llamacpp:rocm10.2.0-gfx1201-deadbeef-video GPU_TARGETS=
 run_target llamacpp 0 GPU_TARGETS=gfx1201 REF=deadbeef VARIANT=video
 log_has "rocm video targets video stage" "--target video"
 log_has "rocm video image tag" "--tag localhost/llamacpp:rocm10.2.0-gfx1201-deadbeef-video"
-log_has "rocm video builds no bench tools" "LLAMA_EXTRA_TARGETS= "
+log_has "rocm video passes no extra targets" "LLAMA_EXTRA_TARGETS= "
 log_has "rocm video builds no examples" "LLAMA_BUILD_EXAMPLES=OFF"
 run_target llamacpp/video 0 GPU_TARGETS=gfx1201 REF=deadbeef
 log_has "llamacpp/video targets video stage" "--target video --tag localhost/llamacpp:rocm10.2.0-gfx1201-deadbeef-video"
@@ -231,7 +231,7 @@ log_has "vulkan build base is pinned by digest" "BUILD_IMAGE=registry.fedoraproj
 log_has "vulkan runtime base is pinned by digest" "RUNTIME_IMAGE=registry.fedoraproject.org/fedora-minimal:45@sha256:"
 log_has "vulkan passes the Mesa pin" "MESA_VERSION=${PIN_MESA}"
 log_has "a full SHA becomes the revision label" "LLAMACPP_COMMIT=$sha"
-log_has "serve builds no bench tools" "LLAMA_EXTRA_TARGETS= "
+log_has "serve passes no extra targets" "LLAMA_EXTRA_TARGETS= "
 if grep -q -- "rocm" "$PODMAN_LOG"; then fail "vulkan needs no ROCm base or arg"; else pass "vulkan needs no ROCm base or arg"; fi
 run_target llamacpp 2 BACKEND=vulkan REF=master
 out_has "an unresolved ref fails by default" "cannot resolve REF"
@@ -245,7 +245,7 @@ GIT_OUT="$(printf '1111111111111111111111111111111111111111\trefs/tags/b11515\n%
   run_target llamacpp 0 BACKEND=vulkan REF=b11515
 log_has "an annotated tag is peeled to its commit" "LLAMACPP_COMMIT=$sha"
 GIT_OUT="$(printf '%s\trefs/tags/b11515' "$sha")" run_target llamacpp/bench 0 BACKEND=vulkan REF=b11515
-log_has "vulkan bench adds the benchmark tools" "LLAMA_EXTRA_TARGETS=llama-bench llama-batched-bench"
+log_has "vulkan bench adds the benchmark tools" "LLAMA_EXTRA_TARGETS=llama-batched-bench"
 log_has "vulkan bench tag" "--tag localhost/llamacpp:vulkan-mesa${PIN_MESA}-b11515-bench"
 expect_var IMG "localhost/llamacpp:vulkan-mesa${PIN_MESA}-b11515-video" BACKEND=vulkan REF=b11515 VARIANT=video
 GIT_OUT="$(printf '%s\trefs/tags/b11515' "$sha")" run_target llamacpp/video 0 BACKEND=vulkan REF=b11515
