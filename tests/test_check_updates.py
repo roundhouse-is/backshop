@@ -667,7 +667,7 @@ class TestCheckUpdates(unittest.TestCase):
             "FLM_VERSION": {"old": real_pins["FLM_VERSION"], "new": "1.0.99-1.fc45"},
             "LOOM_VERSION": {"old": real_pins["LOOM_VERSION"], "new": "0.4.0"},
             "LOOM_WHL_SHA256": {"old": real_pins["LOOM_WHL_SHA256"], "new": new_loom_sha},
-            "VLLM_OMNI_VERSION": {"old": "0.35.0", "new": "0.35.1"},
+            "VLLM_OMNI_VERSION": {"old": "0.36.0", "new": "0.36.1"},
         }
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -698,10 +698,10 @@ class TestCheckUpdates(unittest.TestCase):
                     },
                 )
 
-            # Rewrite VLLM_OMNI_VERSION to final 0.35.0 to test non-clobbering of vLLM refs.
+            # Rewrite VLLM_OMNI_VERSION to final 0.36.0 to test non-clobbering of vLLM refs.
             amd_text = (root / "versions/amd.mk").read_text(encoding="utf-8")
             (root / "versions/amd.mk").write_text(
-                amd_text.replace(real_pins["VLLM_OMNI_VERSION"], "0.35.0", 1), encoding="utf-8"
+                amd_text.replace(real_pins["VLLM_OMNI_VERSION"], "0.36.0", 1), encoding="utf-8"
             )
             cu.apply_tier2(root, {"tier2": updates})
             mat = (root / "docs/reference/matrix-and-tags.md").read_text(encoding="utf-8")
@@ -710,8 +710,8 @@ class TestCheckUpdates(unittest.TestCase):
             self.assertIn("localhost/llamacpp:vulkan-mesa26.3.9-1.fc45-b11515", mat)
             self.assertIn("localhost/flm:1.0.99-1.fc45-hrx0.3.0-8.fc45", mat)
             self.assertIn(f"{new_loom_sha[:16]}...", mat)
-            # vLLM refs must NOT be corrupted by VLLM_OMNI_VERSION 0.35.0 -> 0.35.1.
-            self.assertIn("v0.35.0", mat)
+            # vLLM refs must NOT be corrupted by VLLM_OMNI_VERSION 0.36.0 -> 0.36.1.
+            self.assertIn("v0.36.0", mat)
             self.assertIn("0.34.0/0.35.0", mat)
             # HRX version must NOT be corrupted by LOOM_VERSION 0.3.0 -> 0.4.0.
             self.assertIn("hrx0.3.0-8.fc45", mat)

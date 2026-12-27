@@ -58,7 +58,7 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 | `<loom-ver>` | Pinned `hrx-loom` PyPI release (`LOOM_VERSION`), HRX Loom images only | `0.3.0` |
 | `<infinity-ver>` | Pinned `infinity_emb` PyPI release (`INFINITY_VERSION`), Infinity images only | `0.0.80` |
 | `<diffusers-ver>` | Pinned `diffusers` PyPI release (`DIFFUSERS_VERSION`), Diffusers images only | `0.43.0` |
-| `<vllm-omni-ver>` | Pinned `vllm-omni` PyPI release (`VLLM_OMNI_VERSION`), vLLM-Omni images only | `0.35.0rc1` |
+| `<vllm-omni-ver>` | Pinned `vllm-omni` PyPI release (`VLLM_OMNI_VERSION`), vLLM-Omni images only | `0.36.0rc1` |
 | `-video` | `VARIANT=video` (`make llamacpp/video`, `make vllm/video`, `make diffusers/video`): layers `ffmpeg-free` onto `llamacpp` (ROCm and Vulkan), `ffmpeg-free` plus Python video decoders (`av`, `opencv-python-headless`) onto `vllm`, or H.264 codecs and video pipeline helpers onto the Diffusers `serve` image | `-video` |
 | `-import` | `VARIANT=import` (`make loom/import`): adds Python and `hrx-loom[hf]` (`loom-fetch`) to the minimal native Loom `serve` image | `-import` |
 | `<fork-owner>-<fork-repo>` | `owner/repo` path of a non-default fork repository (shorthand or any git URL), for llama.cpp, vLLM and lucebox | `charlie12345-ROCmFPX`, `me-lucebox` |
@@ -145,13 +145,13 @@ flowchart TD
 | **Wheel Index** | `https://stable.repo.amd.com/rocm/whl-next/` | `https://repo.amd.com/rocm/whl/<FAMILY>/` |
 | **Device Kernels** | `amd_torch_device_<arch>` wheels per GPU target plus their family wheels, resolved through `TORCH_DEVICE_EXTRAS`, dropping `.kpack` files | Embedded in the torch wheel |
 | **GPU target sets** | Any mix of families | One family per image; a multi-family set fails fast |
-| **vLLM** | A wheel built from `GO_FORWARD_VLLM_REF` (`v0.35.0`, plus any optional `GO_FORWARD_VLLM_PATCH`) when `VLLM_WHL` or `GO_FORWARD_VLLM_WHL` names one and `engines/vllm/vllm-check.py` accepts it, else the same release compiled (`VLLM_SOURCE=auto`); AMD publishes no 0.35 wheel | No wheel supply path: `make vllm` compiles `STABLE_VLLM_REF` (`v0.28.0`, the newest upstream release pinning torch 2.11) |
+| **vLLM** | A wheel built from `GO_FORWARD_VLLM_REF` (`v0.36.0`, plus any optional `GO_FORWARD_VLLM_PATCH`) when `VLLM_WHL` or `GO_FORWARD_VLLM_WHL` names one and `engines/vllm/vllm-check.py` accepts it, else the same release compiled (`VLLM_SOURCE=auto`); AMD publishes no 0.36 wheel | No wheel supply path: `make vllm` compiles `STABLE_VLLM_REF` (`v0.28.0`, the newest upstream release pinning torch 2.11) |
 
 ### Pin Notes
 
 - **Stable line:** The stable pins are a matched set from the legacy per-family index: torch 2.11.0, torchvision 0.26.0, torchaudio 2.11.0, all `+rocm7.13.0`; triton 3.6.0+rocm7.13.0 is resolved from torch's metadata. The vLLM runtime stage runs `import torch, torchvision, torchaudio; torch.ops.torchvision.nms`, so a mismatched set fails the build.
 - **Go-forward device wheels:** The `torch 2.14` multi-arch wheel contains no GPU kernels in `libtorch_hip.so`. GPU kernels reside in per-architecture wheels (`amd_torch_device_gfx1201`, `amd_torch_device_gfx1150`, and so on, published for `gfx1100`, `gfx1101`, `gfx1150`, `gfx1151`, `gfx1200`, `gfx1201`, `gfx908`, `gfx90a`, `gfx942`) that place `.kpack` files on disk. The Makefile passes `TORCH_DEVICE_EXTRAS=device-<arch>,...` for every `GPU_TARGETS` entry; each extra pulls the per-arch wheel and its family wheel (`amd-torch-device-gfx110x`, `gfx115x`, `gfx12-0`).
-- **vLLM and torch are paired:** A vLLM wheel's native extensions load against exactly one torch series (measured: vllm 0.27.1.dev5 loads only against torch 2.12.0, vllm 0.29.1.dev0 only against torch 2.13.0, vllm 0.34.0/0.35.0 against torch 2.14.0). The go-forward torch is the series the wheel is compiled against, which is why vLLM 0.34.0 moved the pin to 2.14.0. `engines/vllm/vllm-check.py` verifies the pairing and the GPU-target coverage in the `closure` stage; `make vllm-candidates` finds the next passing pair from AMD's index.
+- **vLLM and torch are paired:** A vLLM wheel's native extensions load against exactly one torch series (measured: vllm 0.27.1.dev5 loads only against torch 2.12.0, vllm 0.29.1.dev0 only against torch 2.13.0, vllm 0.34.0/0.35.0 against torch 2.14.0; v0.36.0 pins `torch == 2.14.0` in `pyproject.toml`). The go-forward torch is the series the wheel is compiled against, which is why vLLM 0.34.0 moved the pin to 2.14.0. `engines/vllm/vllm-check.py` verifies the pairing and the GPU-target coverage in the `closure` stage; `make vllm-candidates` finds the next passing pair from AMD's index.
 - **CDNA:** a wheel built here covers exactly the `GPU_TARGETS` it was built for, so `ENABLE_CDNA=1` needs a wheel built with those targets (`make vllm-wheel ENABLE_CDNA=1`) or the compile path. AMD's `0.32.1.dev0` candidate carries gfx90a, gfx942, gfx950, gfx1100-1103, gfx1150-1153 and gfx1200/1201 but not gfx908, so a gfx908 target would compile.
 - **SDK/torch mismatch:** The torch wheels are built against `GO_FORWARD_TORCH_ROCM`. When `ROCM_VERSION` differs from it, `make vllm` prints a warning and still build.
 
@@ -228,9 +228,9 @@ To bump Infinity, update the three wheel pins in `versions/amd.mk`, check that e
 
 | Pin | Value | Why |
 |---|---|---|
-| `VLLM_OMNI_VERSION` | `0.35.0rc1` | Pinned `vllm-omni` PyPI release matching `GO_FORWARD_VLLM_REF` (`v0.35.0`) |
+| `VLLM_OMNI_VERSION` | `0.36.0rc1` | Pinned `vllm-omni` PyPI release matching `GO_FORWARD_VLLM_REF` (`v0.36.0`) |
 | `VLLM_OMNI_WHL_URL` | PyPI `py3-none-any` wheel URL | Exact wheel installed `--no-deps` onto `vllm` |
-| `VLLM_OMNI_WHL_SHA256` | `af11624635648327...` | Verified with `sha256sum -c` before installing |
+| `VLLM_OMNI_WHL_SHA256` | `b0396a70c30e0176...` | Verified with `sha256sum -c` before installing |
 
 ### Include-Order Contract
 

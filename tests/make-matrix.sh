@@ -455,12 +455,12 @@ run_target bench/npu 2 FLM_RUNTIME=bad NPU_DEVICE="$tmp/accel0" NPU_MODELS="$tmp
 out_has "bench/npu rejects invalid FLM_RUNTIME" "FLM_RUNTIME must be hrx or xrt"
 
 echo "== vLLM torch line =="
-expect_var VLLM_WHEEL_IMG localhost/vllm-wheel:v0.35.0
+expect_var VLLM_WHEEL_IMG localhost/vllm-wheel:v0.36.0
 run_target vllm 0
 out_has "no wheel supplied compiles the pinned release" "no prebuilt vLLM wheel"
 log_has "vllm pins fedora-minimal by digest" "FEDORA_RUNTIME_BASE=registry.fedoraproject.org/fedora-minimal:45@sha256:"
 log_has "vllm uses --pull=missing" "--pull=missing"
-log_has "the compile targets the pinned release without a patch" "--target vllm.*VLLM_SRC_REF=v0.35.0.*VLLM_SRC_PATCH= .*VLLM_WHEEL_STAGE=wheel-src"
+log_has "the compile targets the pinned release without a patch" "--target vllm.*VLLM_SRC_REF=v0.36.0.*VLLM_SRC_PATCH= .*VLLM_WHEEL_STAGE=wheel-src"
 make -n --no-print-directory vllm-wheel >"$tmp/out" 2>&1
 out_has "vllm-wheel pins fedora-minimal by digest" "FEDORA_RUNTIME_BASE=registry.fedoraproject.org/fedora-minimal:45@sha256:"
 out_has "vllm-wheel uses --pull=missing" "--pull=missing"
@@ -471,7 +471,7 @@ log_has "a passing check builds the prebuilt image" "--target vllm --tag localho
 if grep -q -- "--target closure.*--tag" "$PODMAN_LOG"; then fail "the check stage is never tagged"; else pass "the check stage is never tagged"; fi
 log_has "flash-attn is the noarch Triton build" "FLASH_ATTN_WHL=https://rocm.frameworks.amd.com/whl/gfx120X-all/flash_attn-2.8.3-py3-none-any.whl"
 PODMAN_FAIL="--target closure" run_target vllm 0 VLLM_WHL=https://example.invalid/vllm-test.whl
-log_has "a rejected wheel falls back to the pinned release" "--target vllm.*VLLM_SRC_REF=v0.35.0.*VLLM_SRC_PATCH= .*VLLM_WHEEL_STAGE=wheel-src"
+log_has "a rejected wheel falls back to the pinned release" "--target vllm.*VLLM_SRC_REF=v0.36.0.*VLLM_SRC_PATCH= .*VLLM_WHEEL_STAGE=wheel-src"
 run_target vllm 0 VLLM_SOURCE=source
 if grep -q -- "--target closure" "$PODMAN_LOG"; then fail "VLLM_SOURCE=source skips the prebuilt check"; else pass "VLLM_SOURCE=source skips the prebuilt check"; fi
 run_target vllm 0 ROCM_VERSION=10.3.0
