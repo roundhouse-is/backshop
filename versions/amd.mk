@@ -26,12 +26,12 @@ GO_FORWARD_TORCHAUDIO  := 2.11.0.3+rocm$(GO_FORWARD_TORCH_ROCM)
 GO_FORWARD_INDEX       := https://stable.repo.amd.com/rocm/whl-next/
 GO_FORWARD_FRAMEWORKS  := https://rocm.frameworks.amd.com/whl-multi-arch/vllm
 # vLLM source of truth: the release `make vllm` compiles when no wheel is
-# supplied, plus an optional patch from engines/vllm/patches/. v0.35.0
-# (2026-12-08) requires torch 2.14.0 and includes #68917 upstream, so no local
+# supplied, plus an optional patch from engines/vllm/patches/. v0.36.0
+# (2026-12-25) requires torch 2.14.0 and includes #68917 upstream, so no local
 # patch is carried.
-GO_FORWARD_VLLM_REF   := v0.35.0
+GO_FORWARD_VLLM_REF   := v0.36.0
 GO_FORWARD_VLLM_PATCH :=
-# AMD publishes no 0.35 wheel (its newest is 0.32.1.dev0, rocm102, 2026-11-19).
+# AMD publishes no 0.36 wheel (its newest is 0.32.1.dev0, rocm102, 2026-11-19).
 # `make vllm-wheel` builds one from GO_FORWARD_VLLM_REF; set VLLM_WHL to its URL
 # (or this pin in local.mk) to reuse it, and auto still runs vllm-check on it.
 GO_FORWARD_VLLM_WHL   ?=
@@ -119,9 +119,9 @@ DIFFUSERS_WHL_SHA256 ?= 8afb8ff1b09d693854de0412d8bdc94fc9e6e6e4efefb2386c616f64
 # vLLM-Omni multimodal server (`make vllm-omni`), layered on `vllm`
 # (`make vllm`) with AITER disabled for RDNA targets (`VLLM_ROCM_USE_AITER=0`).
 # --------------------------------------------------------------------------
-VLLM_OMNI_VERSION    ?= 0.35.0rc1
-VLLM_OMNI_WHL_URL    ?= https://files.pythonhosted.org/packages/19/1b/74113cd34860d409779857a41c10ea933a2927581a9dc218bb663831780d/vllm_omni-0.35.0rc1-py3-none-any.whl
-VLLM_OMNI_WHL_SHA256 ?= af11624635648327b5fda967a4642dd7829a0392f6a883e375a506ba15e89526
+VLLM_OMNI_VERSION    ?= 0.36.0rc1
+VLLM_OMNI_WHL_URL    ?= https://files.pythonhosted.org/packages/fb/6c/744b72906674fdb1212464d153c16d539cf0c9009a93966827ffe745e4ad/vllm_omni-0.36.0rc1-py3-none-any.whl
+VLLM_OMNI_WHL_SHA256 ?= b0396a70c30e017609f93f3f8d0dd1164cc28c18670cb79afedfe83a06c1c47a
 
 # --------------------------------------------------------------------------
 # ROCm version, GPU targets and the TheRock SDK family that covers them.
