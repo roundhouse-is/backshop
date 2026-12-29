@@ -57,12 +57,12 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 | `<flm-ver>`, `<hrx-ver>`, `<xrt-ver>` | Fedora version-release of pinned `fastflowlm` / `fastflowlm-hrx` / `fastflowlm-xrt` (`FLM_VERSION`), `hrx` (`HRX_VERSION`), and XRT packages (`XRT_VERSION`), FastFlowLM images only | `1.0.17-1.fc45`, `0.3.0-8.fc45`, `2.28.58-1.fc45` |
 | `<loom-ver>` | Pinned `hrx-loom` PyPI release (`LOOM_VERSION`), HRX Loom images only | `0.3.0` |
 | `<infinity-ver>` | Pinned `infinity_emb` PyPI release (`INFINITY_VERSION`), Infinity images only | `0.0.80` |
-| `<diffusers-ver>` | Pinned `diffusers` PyPI release (`DIFFUSERS_VERSION`), Diffusers images only | `0.43.0` |
+| `<diffusers-ver>` | Pinned `diffusers` PyPI release (`DIFFUSERS_VERSION`), Diffusers images only | `0.44.0` |
 | `<vllm-omni-ver>` | Pinned `vllm-omni` PyPI release (`VLLM_OMNI_VERSION`), vLLM-Omni images only | `0.36.0rc1` |
 | `-video` | `VARIANT=video` (`make llamacpp/video`, `make vllm/video`, `make diffusers/video`): layers `ffmpeg-free` onto `llamacpp` (ROCm and Vulkan), `ffmpeg-free` plus Python video decoders (`av`, `opencv-python-headless`) onto `vllm`, or H.264 codecs and video pipeline helpers onto the Diffusers `serve` image | `-video` |
 | `-import` | `VARIANT=import` (`make loom/import`): adds Python and `hrx-loom[hf]` (`loom-fetch`) to the minimal native Loom `serve` image | `-import` |
 | `<fork-owner>-<fork-repo>` | `owner/repo` path of a non-default fork repository (shorthand or any git URL), for llama.cpp, vLLM and lucebox | `charlie12345-ROCmFPX`, `me-lucebox` |
-| `<ref>` | Branch, tag, PR ref or commit SHA | `master`, `b4821`, `4c91581ed3935a4f74262c09a98bcc319044e7a9` |
+| `<ref>` | Branch, tag, PR ref or commit SHA | `master`, `b4821`, `5d53cbbf543a9f752f542d1fcef904291cbefef6` |
 | `-bench` | `VARIANT=bench`: serve binaries plus `llama-batched-bench` | `-bench` |
 | `-vllm0.26` | `VLLM_VERSION=0.26` source build of `v0.26.0` | `-vllm0.26` |
 | `-bsa` | `LUCEBOX_ENABLE_BSA=ON` | `-bsa` |
@@ -96,8 +96,8 @@ GitHub Release tags follow, with the ROCm segment present when a ROCm engine was
 - **`pytorch` (`WITH_VLLM=0`, de-vendored torch stack without vLLM):**
   `localhost/pytorch:rocm10.2.0-gfx1201`
 - **`lucebox`:**
-  `localhost/lucebox:4c91581ed3935a4f74262c09a98bcc319044e7a9-gfx1100-gfx1151-gfx1201`
-  `localhost/lucebox:4c91581ed3935a4f74262c09a98bcc319044e7a9-gfx1201-bsa`
+  `localhost/lucebox:5d53cbbf543a9f752f542d1fcef904291cbefef6-gfx1100-gfx1151-gfx1201`
+  `localhost/lucebox:5d53cbbf543a9f752f542d1fcef904291cbefef6-gfx1201-bsa`
 - **`lucebox` fork (`LUCEBOX_REPO=me/lucebox LUCEBOX_REF=main`) and its BSA lane:**
   `localhost/lucebox:me-lucebox-main-gfx1100-gfx1151-gfx1201`
   `localhost/lucebox:me-lucebox-main-gfx1201-bsa`
@@ -177,8 +177,8 @@ flowchart TD
 
 | Pin | Value | Why |
 |---|---|---|
-| `FEDORA_BUILD_BASE` | `registry.fedoraproject.org/fedora:45@sha256:e8f557c5...` | Build toolchain (gcc, glslc, Vulkan headers) fixed by digest |
-| `FEDORA_RUNTIME_BASE` | `registry.fedoraproject.org/fedora-minimal:45@sha256:6f750689...` | Runtime base fixed by digest |
+| `FEDORA_BUILD_BASE` | `registry.fedoraproject.org/fedora:45@sha256:6c31b018...` | Build toolchain (gcc, glslc, Vulkan headers) fixed by digest |
+| `FEDORA_RUNTIME_BASE` | `registry.fedoraproject.org/fedora-minimal:45@sha256:f4ab353c...` | Runtime base fixed by digest |
 | `MESA_VERSION` | `26.3.3-1.fc45` (the newest signed Fedora 45 Mesa on Koji when pinned) | The RADV driver is part of the result; a Mesa mismatch has caused silent CPU fallback |
 | `MESA_KOJI`, `MESA_SIGNING_KEY` | `https://kojipkgs.fedoraproject.org/packages/mesa`, `f577861e` | Koji keeps every build; the updates repository keeps only the newest |
 
@@ -220,9 +220,9 @@ To bump Infinity, update the three wheel pins in `versions/amd.mk`, check that e
 
 | Pin | Value | Why |
 |---|---|---|
-| `DIFFUSERS_VERSION` | `0.43.0` | Pinned `diffusers` PyPI release, carried in image tag and labels |
+| `DIFFUSERS_VERSION` | `0.44.0` | Pinned `diffusers` PyPI release, carried in image tag and labels |
 | `DIFFUSERS_WHL_URL` | PyPI `py3-none-any` wheel URL | Exact wheel installed `--no-deps` onto `pytorch` |
-| `DIFFUSERS_WHL_SHA256` | `8afb8ff1b09d6938...` | Verified with `sha256sum -c` before installing |
+| `DIFFUSERS_WHL_SHA256` | `7e3237c05c099b38...` | Verified with `sha256sum -c` before installing |
 
 ### vLLM-Omni Pins
 
