@@ -15,8 +15,8 @@ FEDORA_VERSION ?= 45
 # MESA_VERSION may name any signed fc45 build, for example an updates-testing
 # one, to build a newer-Mesa variant beside the default.
 # --------------------------------------------------------------------------
-FEDORA_BUILD_BASE   := registry.fedoraproject.org/fedora:45@sha256:e6211d5eccca3efae455f5935b36c2a359b3e4a0d2350287f261786f84f13a2e
-FEDORA_RUNTIME_BASE := registry.fedoraproject.org/fedora-minimal:45@sha256:77fd6e6463c1df5eca341aac4cb32540927c7c2bb8eb7f2119862a682116bdf1
+FEDORA_BUILD_BASE   := registry.fedoraproject.org/fedora:45@sha256:22ef789684a1f43ee802769d541d98ba68dddea25bef429d80468cf87fa798d2
+FEDORA_RUNTIME_BASE := registry.fedoraproject.org/fedora-minimal:45@sha256:1edef2df5721a73d203ca39eabbdb3bd1767019a8735a6655a4900bab8e74e6c
 MESA_VERSION        ?= 26.3.3-1.fc45
 MESA_KOJI           := https://kojipkgs.fedoraproject.org/packages/mesa
 # Short id of the Fedora 45 signing key; Koji serves signed RPMs under it.

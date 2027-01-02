@@ -4,7 +4,7 @@
 
 # --- pins ---------------------------------------------------------------------
 LUCEBOX_REPO       ?= Luce-Org/lucebox
-LUCEBOX_REF        ?= 31a4fd29400d7d30e4a69de78a5ca0d288ab8547
+LUCEBOX_REF        ?= 87c09d2d9f639726e056334f3685bd1a1c280b60
 LUCEBOX_ENABLE_BSA ?= OFF
 # Relative to the build context, which is this directory.
 LUCEBOX_PATCH      := patches/lucebox.patch.sh
