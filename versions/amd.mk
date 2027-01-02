@@ -119,9 +119,9 @@ DIFFUSERS_WHL_SHA256 ?= 7e3237c05c099b384ea444dcebe9a0b338c4c1a56c4b14c55221a361
 # vLLM-Omni multimodal server (`make vllm-omni`), layered on `vllm`
 # (`make vllm`) with AITER disabled for RDNA targets (`VLLM_ROCM_USE_AITER=0`).
 # --------------------------------------------------------------------------
-VLLM_OMNI_VERSION    ?= 0.36.0rc1
-VLLM_OMNI_WHL_URL    ?= https://files.pythonhosted.org/packages/fb/6c/744b72906674fdb1212464d153c16d539cf0c9009a93966827ffe745e4ad/vllm_omni-0.36.0rc1-py3-none-any.whl
-VLLM_OMNI_WHL_SHA256 ?= b0396a70c30e017609f93f3f8d0dd1164cc28c18670cb79afedfe83a06c1c47a
+VLLM_OMNI_VERSION    ?= 0.36.0
+VLLM_OMNI_WHL_URL    ?= https://files.pythonhosted.org/packages/94/e1/502df50cb50d889de871d17e3459d3fa934b44044a4b3548e86cb1db8789/vllm_omni-0.36.0-py3-none-any.whl
+VLLM_OMNI_WHL_SHA256 ?= 6cd03121a9c51e6ffc5442c21467f8248b75244d4ca555afbaa89ceb0564f89a
 
 # --------------------------------------------------------------------------
 # ROCm version, GPU targets and the TheRock SDK family that covers them.
