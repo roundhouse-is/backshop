@@ -41,7 +41,11 @@ RUN test -n "${AUDIOCPP_COMMIT}" \
     || { echo "AUDIOCPP_COMMIT is required: build via 'make audiocpp BACKEND=vulkan'" >&2; exit 1; }
 RUN case "${AUDIOCPP_REF}" in -*) echo "AUDIOCPP_REF must not start with -" >&2; exit 2 ;; esac; \
     git fetch --tags --end-of-options origin "${AUDIOCPP_REF}" \
-    && git checkout --detach FETCH_HEAD
+    && if [ "${AUDIOCPP_COMMIT}" != unresolved ] && git cat-file -e --end-of-options "${AUDIOCPP_COMMIT}^{commit}" 2>/dev/null; then \
+         git checkout --detach --end-of-options "${AUDIOCPP_COMMIT}"; \
+       else \
+         git checkout --detach FETCH_HEAD; \
+       fi
 RUN head=$(git rev-parse HEAD); echo "${head}" > /src/AUDIOCPP_SHA; cat /src/AUDIOCPP_SHA; \
     if [ "${AUDIOCPP_COMMIT}" != unresolved ] && [ "${head}" != "${AUDIOCPP_COMMIT}" ]; then \
       echo "checked out ${head}, but ${AUDIOCPP_REF} resolved to ${AUDIOCPP_COMMIT}: rebuild" >&2; exit 1; \

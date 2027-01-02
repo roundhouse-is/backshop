@@ -30,8 +30,15 @@ WORKDIR /src/llama.cpp
 ARG CACHEBUST=0
 ARG LLAMACPP_COMMIT=unresolved
 RUN case "${LLAMACPP_REF}" in -*) echo "LLAMACPP_REF must not start with -" >&2; exit 2 ;; esac; \
-    git fetch --tags --end-of-options origin "${LLAMACPP_REF}" 2>/dev/null && git checkout --detach FETCH_HEAD \
-    || git checkout --end-of-options "${LLAMACPP_REF}"
+    if git fetch --tags --end-of-options origin "${LLAMACPP_REF}" 2>/dev/null; then \
+      if [ "${LLAMACPP_COMMIT}" != unresolved ] && git cat-file -e --end-of-options "${LLAMACPP_COMMIT}^{commit}" 2>/dev/null; then \
+        git checkout --detach --end-of-options "${LLAMACPP_COMMIT}"; \
+      else \
+        git checkout --detach FETCH_HEAD; \
+      fi; \
+    else \
+      git checkout --end-of-options "${LLAMACPP_REF}"; \
+    fi
 RUN head=$(git rev-parse HEAD); echo "${head}" > /src/LLAMACPP_SHA; cat /src/LLAMACPP_SHA; \
     if [ "${LLAMACPP_COMMIT}" != unresolved ] && [ "${head}" != "${LLAMACPP_COMMIT}" ]; then \
       echo "checked out ${head}, but ${LLAMACPP_REF} resolved to ${LLAMACPP_COMMIT}: rebuild" >&2; exit 1; \

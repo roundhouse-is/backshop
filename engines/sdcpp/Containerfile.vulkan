@@ -38,7 +38,11 @@ ARG SDCPP_COMMIT
 RUN test -n "${SDCPP_COMMIT}" \
     || { echo "SDCPP_COMMIT is required: build via 'make sdcpp BACKEND=vulkan'" >&2; exit 1; }
 RUN git fetch --tags --end-of-options origin "${SDCPP_REF}" \
-    && git checkout --detach FETCH_HEAD
+    && if [ "${SDCPP_COMMIT}" != unresolved ] && git cat-file -e --end-of-options "${SDCPP_COMMIT}^{commit}" 2>/dev/null; then \
+         git checkout --detach --end-of-options "${SDCPP_COMMIT}"; \
+       else \
+         git checkout --detach FETCH_HEAD; \
+       fi
 RUN head=$(git rev-parse HEAD); echo "${head}" > /src/SDCPP_SHA; cat /src/SDCPP_SHA; \
     if [ "${SDCPP_COMMIT}" != unresolved ] && [ "${head}" != "${SDCPP_COMMIT}" ]; then \
       echo "checked out ${head}, but ${SDCPP_REF} resolved to ${SDCPP_COMMIT}: rebuild" >&2; exit 1; \
