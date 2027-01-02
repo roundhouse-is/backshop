@@ -29,6 +29,8 @@ WORKDIR /src/sdcpp
 # reruns only when the ref has moved.
 ARG CACHEBUST=0
 ARG SDCPP_COMMIT=unresolved
+RUN test -n "${SDCPP_COMMIT}" \
+    || { echo "SDCPP_COMMIT is required: build via 'make sdcpp'" >&2; exit 1; }
 RUN case "${SDCPP_REF}" in -*) echo "SDCPP_REF must not start with -" >&2; exit 2 ;; esac; \
     if git fetch --tags --end-of-options origin "${SDCPP_REF}" 2>/dev/null; then \
       if [ "${SDCPP_COMMIT}" != unresolved ] && git cat-file -e --end-of-options "${SDCPP_COMMIT}^{commit}" 2>/dev/null; then \

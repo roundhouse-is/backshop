@@ -37,7 +37,8 @@ ARG CACHEBUST=0
 ARG SDCPP_COMMIT
 RUN test -n "${SDCPP_COMMIT}" \
     || { echo "SDCPP_COMMIT is required: build via 'make sdcpp BACKEND=vulkan'" >&2; exit 1; }
-RUN git fetch --tags --end-of-options origin "${SDCPP_REF}" \
+RUN case "${SDCPP_REF}" in -*) echo "SDCPP_REF must not start with -" >&2; exit 2 ;; esac; \
+    git fetch --tags --end-of-options origin "${SDCPP_REF}" \
     && if [ "${SDCPP_COMMIT}" != unresolved ] && git cat-file -e --end-of-options "${SDCPP_COMMIT}^{commit}" 2>/dev/null; then \
          git checkout --detach --end-of-options "${SDCPP_COMMIT}"; \
        else \
