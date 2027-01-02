@@ -25,7 +25,7 @@ repo_slug = $(patsubst %.git,%,$(if $(findstring ://,$1),$(subst $(space),/,$(wo
 # the source-fetch layer and an unchanged one reuses it. An annotated tag is
 # peeled (refs/tags/<ref>^{}) to the commit it points at. A bare commit SHA
 # (or no network) resolves to nothing and falls back to the ref itself.
-cachebust = $$(GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote '$(call repo_url,$1)' $(if $(filter HEAD,$2),HEAD,'refs/heads/$2' 'refs/tags/$2' 'refs/tags/$2^{}' 'refs/$2') 2>/dev/null | awk '$$2 ~ /\^\{\}$$/ {p=$$1} NR==1 {f=$$1} END {print (p != "" ? p : f)}' | grep . || echo '$2')
+cachebust = $$(GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote '$(call repo_url,$1)' $(if $(filter HEAD,$2),HEAD,$(if $(filter refs/%,$2),'$2' '$2^{}','refs/heads/$2' 'refs/tags/$2' 'refs/tags/$2^{}' 'refs/$2')) 2>/dev/null | awk '$$2 ~ /\^\{\}$$/ {p=$$1} NR==1 {f=$$1} END {print (p != "" ? p : f)}' | grep . || echo '$2')
 # --- ROCm SDK path -----------------------------------------------------------
 # Bases are tagged by ROCm version and GPU target set: the runtime base ships
 # rocBLAS kernels for exactly these targets (AGENTS.md §3.2).
