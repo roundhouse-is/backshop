@@ -47,6 +47,7 @@ EOF
 # ls-remote lines) when set; otherwise the lookup resolves to the ref itself.
 cat >"$tmp/git" <<'EOF'
 #!/bin/sh
+[ -z "${GIT_LOG:-}" ] || printf '%s\n' "$*" >>"$GIT_LOG"
 [ -z "${GIT_OUT:-}" ] || printf '%s\n' "$GIT_OUT"
 exit 0
 EOF
@@ -244,6 +245,33 @@ out_has "a ref starting with - is refused" "must not start with"
 GIT_OUT="$(printf '1111111111111111111111111111111111111111\trefs/tags/b11515\n%s\trefs/tags/b11515^{}' "$sha")" \
   run_target llamacpp 0 BACKEND=vulkan REF=b11515
 log_has "an annotated tag is peeled to its commit" "LLAMACPP_COMMIT=$sha"
+: >"$tmp/git.log"
+GIT_LOG="$tmp/git.log" GIT_OUT="$(printf '%s\trefs/pull/123/head' "$sha")" \
+  run_target llamacpp 0 BACKEND=vulkan REF=refs/pull/123/head
+log_has "refs/pull/123/head resolves its commit" "LLAMACPP_COMMIT=$sha"
+if grep -qE '(^| )refs/pull/123/head( |$)' "$tmp/git.log" && ! grep -q "refs/refs/" "$tmp/git.log"; then
+  pass "cachebust queries full refs/ refspec without duplication"
+else
+  fail "cachebust passed malformed refs/ refspec: $(cat "$tmp/git.log")"
+fi
+: >"$tmp/git.log"
+GIT_LOG="$tmp/git.log" GIT_OUT="$(printf '1111111111111111111111111111111111111111\trefs/tags/v1.0\n%s\trefs/tags/v1.0^{}' "$sha")" \
+  run_target llamacpp 0 BACKEND=vulkan REF=refs/tags/v1.0
+log_has "refs/tags/v1.0 annotated tag is peeled to its commit" "LLAMACPP_COMMIT=$sha"
+if grep -qE '(^| )refs/tags/v1\.0\^\{\}( |$)' "$tmp/git.log"; then
+  pass "cachebust peels full refs/tags/ refspec"
+else
+  fail "cachebust did not request peeled refs/tags/ refspec: $(cat "$tmp/git.log")"
+fi
+: >"$tmp/git.log"
+GIT_LOG="$tmp/git.log" GIT_OUT="$(printf '%s\trefs/pull/123/head' "$sha")" \
+  run_target llamacpp 0 BACKEND=vulkan REF=pull/123/head
+log_has "pull/123/head resolves its commit" "LLAMACPP_COMMIT=$sha"
+if grep -qE '(^| )refs/pull/123/head( |$)' "$tmp/git.log"; then
+  pass "cachebust queries refs/pull/123/head for shorthand PR ref"
+else
+  fail "cachebust did not query refs/pull/123/head: $(cat "$tmp/git.log")"
+fi
 GIT_OUT="$(printf '%s\trefs/tags/b11515' "$sha")" run_target llamacpp/bench 0 BACKEND=vulkan REF=b11515
 log_has "vulkan bench adds the benchmark tools" "LLAMA_EXTRA_TARGETS=llama-batched-bench"
 log_has "vulkan bench tag" "--tag localhost/llamacpp:vulkan-mesa${PIN_MESA}-b11515-bench"
