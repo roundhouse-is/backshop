@@ -29,6 +29,8 @@ WORKDIR /src/llama.cpp
 # reruns only when the ref has moved.
 ARG CACHEBUST=0
 ARG LLAMACPP_COMMIT=unresolved
+RUN test -n "${LLAMACPP_COMMIT}" \
+    || { echo "LLAMACPP_COMMIT is required: build via 'make llamacpp'" >&2; exit 1; }
 RUN case "${LLAMACPP_REF}" in -*) echo "LLAMACPP_REF must not start with -" >&2; exit 2 ;; esac; \
     if git fetch --tags --end-of-options origin "${LLAMACPP_REF}" 2>/dev/null; then \
       if [ "${LLAMACPP_COMMIT}" != unresolved ] && git cat-file -e --end-of-options "${LLAMACPP_COMMIT}^{commit}" 2>/dev/null; then \

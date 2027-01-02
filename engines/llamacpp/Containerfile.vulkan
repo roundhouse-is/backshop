@@ -39,7 +39,8 @@ ARG CACHEBUST=0
 ARG LLAMACPP_COMMIT
 RUN test -n "${LLAMACPP_COMMIT}" \
     || { echo "LLAMACPP_COMMIT is required: build via 'make llamacpp BACKEND=vulkan'" >&2; exit 1; }
-RUN git fetch --tags --end-of-options origin "${LLAMACPP_REF}" \
+RUN case "${LLAMACPP_REF}" in -*) echo "LLAMACPP_REF must not start with -" >&2; exit 2 ;; esac; \
+    git fetch --tags --end-of-options origin "${LLAMACPP_REF}" \
     && if [ "${LLAMACPP_COMMIT}" != unresolved ] && git cat-file -e --end-of-options "${LLAMACPP_COMMIT}^{commit}" 2>/dev/null; then \
          git checkout --detach --end-of-options "${LLAMACPP_COMMIT}"; \
        else \
