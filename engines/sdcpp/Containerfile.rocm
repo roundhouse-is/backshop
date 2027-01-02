@@ -30,8 +30,15 @@ WORKDIR /src/sdcpp
 ARG CACHEBUST=0
 ARG SDCPP_COMMIT=unresolved
 RUN case "${SDCPP_REF}" in -*) echo "SDCPP_REF must not start with -" >&2; exit 2 ;; esac; \
-    git fetch --tags --end-of-options origin "${SDCPP_REF}" 2>/dev/null && git checkout --detach FETCH_HEAD \
-    || git checkout --end-of-options "${SDCPP_REF}"
+    if git fetch --tags --end-of-options origin "${SDCPP_REF}" 2>/dev/null; then \
+      if [ "${SDCPP_COMMIT}" != unresolved ] && git cat-file -e --end-of-options "${SDCPP_COMMIT}^{commit}" 2>/dev/null; then \
+        git checkout --detach --end-of-options "${SDCPP_COMMIT}"; \
+      else \
+        git checkout --detach FETCH_HEAD; \
+      fi; \
+    else \
+      git checkout --end-of-options "${SDCPP_REF}"; \
+    fi
 RUN head=$(git rev-parse HEAD); echo "${head}" > /src/SDCPP_SHA; cat /src/SDCPP_SHA; \
     if [ "${SDCPP_COMMIT}" != unresolved ] && [ "${head}" != "${SDCPP_COMMIT}" ]; then \
       echo "checked out ${head}, but ${SDCPP_REF} resolved to ${SDCPP_COMMIT}: rebuild" >&2; exit 1; \

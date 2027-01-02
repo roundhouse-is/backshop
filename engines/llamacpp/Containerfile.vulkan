@@ -40,7 +40,11 @@ ARG LLAMACPP_COMMIT
 RUN test -n "${LLAMACPP_COMMIT}" \
     || { echo "LLAMACPP_COMMIT is required: build via 'make llamacpp BACKEND=vulkan'" >&2; exit 1; }
 RUN git fetch --tags --end-of-options origin "${LLAMACPP_REF}" \
-    && git checkout --detach FETCH_HEAD
+    && if [ "${LLAMACPP_COMMIT}" != unresolved ] && git cat-file -e --end-of-options "${LLAMACPP_COMMIT}^{commit}" 2>/dev/null; then \
+         git checkout --detach --end-of-options "${LLAMACPP_COMMIT}"; \
+       else \
+         git checkout --detach FETCH_HEAD; \
+       fi
 RUN head=$(git rev-parse HEAD); echo "${head}" > /src/LLAMACPP_SHA; cat /src/LLAMACPP_SHA; \
     if [ "${LLAMACPP_COMMIT}" != unresolved ] && [ "${head}" != "${LLAMACPP_COMMIT}" ]; then \
       echo "checked out ${head}, but ${LLAMACPP_REF} resolved to ${LLAMACPP_COMMIT}: rebuild" >&2; exit 1; \
